@@ -19,6 +19,7 @@ from mathaide.analysis import x
 from mathaide.graphs import MOST_CURVES, y
 from mathaide.ink import Ink, Toolbar, read_tool
 from mathaide.knobs import apply_knobs
+from mathaide.menu import TITLE_LEFT, Menu, read_menu
 from mathaide.marks import Editor, Marks, read, split
 from mathaide.system import SYSTEM, monitor_scale, pick_monitor, window_size
 from mathaide.examples import matrix_examples
@@ -141,6 +142,9 @@ class Stage(Scene):
         self.tools = Toolbar()
         if self.window:  # a saved picture has no use for them
             self.add(*self.tools.mobjects)
+        self.menu = Menu()
+        if self.window:
+            self.add(*self.menu.mobjects)
         self.draw_prompt()
         self.sync()
 
@@ -156,7 +160,10 @@ class Stage(Scene):
 
     def handle(self, request: str, spoken: bool = False):
         try:
-            self.apply(request)
+            wanted = read_menu(request) if self.window else None
+            if wanted is None:
+                self.apply(request)
+            self.show_menu(bool(wanted))  # anything else that worked is worth seeing
             self.message = ""
         except NotUnderstood as problem:
             self.message = "" if spoken else str(problem)  # people say other things too
@@ -198,6 +205,13 @@ class Stage(Scene):
         self.sync()
         self.report(request, ["undone"])
         return True
+
+    def show_menu(self, wanted: bool):
+        """Drop down the list of what to ask for, or put it away."""
+        if wanted != self.menu.open:
+            self.remove(*self.menu.mobjects)
+            self.menu.show(wanted)
+            self.add(*self.menu.mobjects)
 
     def use_tool(self, tool: str, colour: str | None = None):
         if tool == "clear":
@@ -369,7 +383,7 @@ class Stage(Scene):
             self.chosen = True
             return
         # A new topic with nothing named: keep a function they chose, if it works there.
-        both = current is not None and current.uses_function and visual.uses_function
+        both = current is not None and current.uses_function and visual.uses_function and kind != "several"
         if both and not wanted.fresh and (self.chosen or wanted.context):
             try:
                 self.show_visual(visual({"function": current.f.expr} | params))
@@ -479,6 +493,8 @@ class Stage(Scene):
         visual.first_view = visual.plane.remember()
         if hasattr(visual, "snapshot") and not again:
             visual.past, visual.at_first = [], visual.snapshot()
+        if self.window:
+            visual.title_left, visual._written = TITLE_LEFT, None
         visual.step(0.0)
         # manim draws equal depths in one blended pass, which muddies overlapping
         # fills; distinct depths keep every piece crisp and in the order listed.
@@ -557,12 +573,23 @@ class Stage(Scene):
 
     def on_mouse_motion(self, point, d_point):
         self.tools.follow(point)
+        if self.menu.open:
+            self.menu.follow(point)
+            if self.menu.covers(point):
+                return
         if self.visual:
             plane = self.visual.plane
             self.visual.hover = plane.to_maths(point)[0] if plane.contains(point) else None
             self.visual.dirty = True
 
     def on_mouse_press(self, point, button, mods):
+        if self.window and (self.menu.open or self.menu.covers(point)):
+            self.menu.follow(point)
+            if self.menu.open and self.menu.over:
+                self.submit(self.menu.over)
+            elif not self.menu.open or not self.menu.inside(self.menu.box, point):
+                self.show_menu(not self.menu.open)
+            return
         if self.window and (tool := self.tools.hit(point)):
             self.use_tool(tool)
             return
@@ -629,7 +656,7 @@ class Stage(Scene):
         self.dragging = None
 
     def on_mouse_scroll(self, point, offset, x_pixel_offset, y_pixel_offset):
-        if self.visual and self.visual.plane.contains(point):
+        if self.visual and self.visual.plane.contains(point) and not (self.menu.open and self.menu.covers(point)):
             self.visual.plane.zoom(0.88 ** y_pixel_offset, point)
             self.visual.dirty = True
 
@@ -649,6 +676,10 @@ class Stage(Scene):
         elif symbol in (KEY_F3, KEY_F4) or symbol in (ord("d"), ord("e")) and modifiers & MOD_CTRL:
             tool = "marker" if symbol in (KEY_F3, ord("d")) else "eraser"
             self.use_tool("pointer" if self.tools.tool == tool else tool)
+        elif symbol == ord("g") and modifiers & MOD_CTRL and self.window:
+            self.show_menu(not self.menu.open)
+        elif symbol == KEY_ESCAPE and self.menu.open:
+            self.show_menu(False)
         elif symbol == KEY_ESCAPE and self.tools.tool != "pointer":
             self.use_tool("pointer")
         elif symbol == ord("z") and modifiers & MOD_CTRL:

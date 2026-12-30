@@ -7,7 +7,7 @@ import tomllib
 from importlib.resources import files
 from pathlib import Path
 
-from mathaide.system import for_this_system, plain_output
+from mathaide.system import SYSTEM, for_this_system, plain_output
 
 
 def load_settings() -> dict:
@@ -38,6 +38,8 @@ def main():
         return
 
     settings = load_settings()
+    if SYSTEM == "macos":
+        print("Numero doesn't work properly on macOS yet: the picture can get garbled, or it can crash.", flush=True)
     window = StageWindow(args.monitor or for_this_system(settings["monitor"]), settings["window_size"])
 
     voice = settings["voice"]

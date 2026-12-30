@@ -167,7 +167,7 @@ class Shapes(Adjustable, Visual):
         if re.search(r"\b(?:add|remove)\b.*\bsides?\b", s) and self.shape.name != "polygon":
             raise RequestError(f"A {self.shape.name} always has the same number of sides. Try: a pentagon")
         asked = re.search(rf"\b(?:{MEASURE})\b", s)
-        if asked and not re.search(SHAPE_WORDS, s) and not any(re.search(k.words, s) for k in self.knobs()):
+        if asked and not re.search(SHAPE_WORDS + r"|\b(?:3 ?-?d|parametric) surface\b(?! area)", s) and not any(re.search(k.words, s) for k in self.knobs()):
             has = ", ".join(k.name for k in self.knobs()[1:] if k.name)
             raise RequestError(f"{self.what()} has no {asked[0]} to change. It has: {has}.")
         return None

@@ -4,10 +4,13 @@ Ask for a piece of maths, get an animated visual you can play with straight away
 Everything is drawn live by [manim](https://github.com/3b1b/manim) (3b1b's `manimgl`).
 Ask out loud, or type in the debug text box.
 
+> **It doesn't work properly on macOS yet.** It installs and passes its tests there, but with a window open, screen pixels get written over the
+> program's memory, which can garble the picture or crash it. Use Linux or Windows for now.
+
 ## Run
 
 ```sh
-playground/15-markup                                             # latest milestone, ready to try
+playground/17-menu                                               # latest milestone, ready to try
 .venv/bin/python -m mathaide                                    # listen and show
 .venv/bin/python -m mathaide --debug                            # also type requests in the window
 .venv/bin/python -m mathaide "taylor series of sin x, degree 7" # start with a visual
@@ -43,6 +46,9 @@ To see which is best for your voice, record the phrases once and compare models 
 Misheard maths words ("Taurus" for torus) are put right in `mathaide/voice/spoken.py`, whichever model is used.
 
 ## What to ask for
+
+The button at the top left of the window (or Ctrl+G, Command+G on a Mac, or `what can you graph?`) drops down a list of all of it: click an
+entry, or say its name. Pointing at one shows a longer example. The list is in `mathaide/menu.py`.
 
 | Ask for | Example | Play with |
 |---|---|---|
@@ -145,7 +151,7 @@ project's `.venv`, so they only run from `playground/`. On Windows, run the `.cm
 
 ## Set up from scratch
 
-Works on Linux, Windows (64-bit Intel or AMD) and macOS (Apple silicon or Intel). Needs Python 3.12. LaTeX isn't needed.
+Works on Linux and Windows (64-bit Intel or AMD). It can be set up on macOS (Apple silicon or Intel) but isn't reliable there yet; see the top. Needs Python 3.12. LaTeX isn't needed.
 
 Linux:
 

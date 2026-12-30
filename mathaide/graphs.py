@@ -557,6 +557,8 @@ def read_piecewise(r: Reader):
 
 def read_several(r: Reader):
     between = re.search(r"\b(?:shade |fill |find |show )?(?:the )?(?:area|region|space)(?: enclosed| trapped| bounded)? (?:between|by)\b", r.s)
+    if re.fullmatch(r"\W*(?:(?:show|plot|graph|draw|give|another|me|some|the|graphs? of) )*(?:several|multiple|many|a few|a couple of|2|3|more than 1) (?:functions|curves|graphs|function graphs)(?: together| at once| on the same (?:graph|axes|plot))?\W*", r.s):
+        return "several", {}
     if re.search(NOT_SEVERAL, r.s):
         return None
     span = r.take_span("x")

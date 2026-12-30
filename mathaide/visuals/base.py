@@ -43,6 +43,7 @@ class Visual:
         self.solids: list = []  # pieces in 3D space rather than flat on the screen
 
         self.heading = Fill(style.INK)
+        self.title_left = style.PLOT[0]  # further in when the menu button is there
         self.formula_main = Fill(style.MAIN)
         self.formula_built = Fill(style.ACCENT)
         self.notes = Fill(style.MUTED)
@@ -122,7 +123,7 @@ class Visual:
         if self._written == (main, built, lines):  # typesetting is the slowest part
             return
         self._written = (main, built, lines)
-        self.heading.draw(text(self.title, (style.PLOT[0], style.TITLE_Y), 0.32, max_width=4.5))
+        self.heading.draw(text(self.title, (self.title_left, style.TITLE_Y), 0.32, max_width=style.PLOT[0] + 4.5 - self.title_left))
         after_main = self._formula(self.formula_main, main, style.PLOT[0], 4.6)
         left = after_main + 0.55 if main else after_main
         self._formula(self.formula_built, built, left, style.SIDE[1] - left)
