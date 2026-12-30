@@ -1,0 +1,24 @@
+# Which monitor every window opens on (names as listed by `xrandr --listmonitors`).
+# If it isn't connected, the primary monitor is used.
+monitor = "DP-0"
+window_size = [1600, 900]
+
+[voice]
+enabled = true
+microphone = ""                 # part of a name from `python -m sounddevice`; "" is the system's choice
+detector = "silero"             # finds speech; see mathaide/voice/detect.py
+transcriber = "faster-whisper"  # writes it down; see mathaide/voice/transcribe.py for trying others
+wake_word = ""                  # if set, e.g. "computer", only what follows that word is a request
+
+[voice.pauses]                  # in seconds
+pause = 0.25                    # start working out the words after this much quiet...
+end = 0.7                       # ...and act on them after this much
+threshold = 0.5                 # how sure the detector has to be, from 0 to 1
+
+[voice.faster-whisper]
+model = "small.en"              # or "base.en", "medium.en", "distil-small.en", "large-v3-turbo", a folder...
+device = "cpu"                  # "cuda" needs a driver for CUDA 12 or later
+compute_type = "int8"
+threads = 6
+beam_size = 1
+window = 12.0                   # seconds read at once; up to 30, slower and slightly more careful

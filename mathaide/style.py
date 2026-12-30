@@ -1,0 +1,20 @@
+"""Shared look, so every visual belongs to the same family."""
+BACKGROUND = "#11151C"
+INK = "#E8E6E3"
+MUTED = "#8A93A3"
+GRID = "#252C38"
+AXIS = "#5B6678"
+PANEL = "#181E28"
+
+MAIN = "#58C4DD"      # the function being studied
+ACCENT = "#FFD166"    # the thing built from it (polynomial, tangent, rectangles)
+THIRD = "#B99BE0"     # a third direction, in space
+HANDLE = "#FC6255"    # anything that can be dragged
+GOOD = "#83C167"      # regions where something holds
+
+# Screen regions in manim units (the frame is 14.22 x 8): left, right, bottom, top
+PLOT = (-6.9, 3.35, -3.05, 2.45)
+SIDE = (3.75, 6.85, -3.05, 2.45)
+TITLE_Y = 3.62
+FORMULA_Y = 2.94
+PROMPT = (-6.9, 6.85, -3.8, -3.3)

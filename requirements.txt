@@ -1,0 +1,7 @@
+manimgl==1.7.2
+setuptools<81   # manimgl 1.7.2 imports pkg_resources
+faster-whisper==1.2.1
+sounddevice==0.5.6
+# silero-vad 6.3 too, but without its dependencies (PyTorch and CUDA, several GB):
+#   pip install --no-deps silero-vad==6.3
+pytest

@@ -1,0 +1,82 @@
+"""Between any transcriber and the stage: fix maths words that get misheard, and
+tell a request from someone simply talking."""
+from __future__ import annotations
+
+import re
+
+# Only changes that make sense where they're matched, since other words are said too.
+MISHEARD = [
+    (r"(\d)\s*°\s*(\d)", r"\1 degree \2"),  # "at two, degree six" -> "at 2°6"
+    (r"\b(?:tailor|tyler|taylor's|tayler)(?= (?:series|polynomials?|expansions?|approximations?)\b)", "taylor"),
+    (r"\b(?:taylor|tailor|tyler) (?:ser[iy]es|serious|theories)\b", "taylor series"),
+    (r"\b(?:fo+r+(?:e|ie|y|ia|ier|iay|yay)?|for you|four[ -]?(?:year?|ier?|a)|fourier)[,.]? ?(?:(?:or|her|are|a|year) )?(?:series|theories|serious)\b", "fourier series"),
+    (r"\b(?:[mrw]iemann?|re+man+|rayman|raymond|remand?|reimann?|lehman) (sums?|integrals?)\b", r"riemann \1"),
+    (r"\b(?:seak\w+|seeking|secret|sequin|second|seconds|sec and|seek and) line\b", "secant line"),
+    (r"\bcos[yi]nx\b", "cosine x"), (r"\bco-?sign\b", "cosine"), (r"\bcos[yi]ne?s?\b", "cosine"),
+    (r"\bsign (?=(?:of )?\(?\d*x\b)", "sine "),
+    (r"\b(?:eigen|igan|i can|icon|eye gun|agen)[ -]?(vectors?|values?)\b", r"eigen\1"),
+    (r"\b(i|j|k|eye|jay|kay)[ -]?hats?\b", lambda m: {"eye": "i", "jay": "j", "kay": "k"}.get(m[1], m[1]) + "-hat"),
+    (r"\ba ?v(?:ida|ita|eda)\b", "av to"), (r"\ba v\b", "av"),
+    (r"\b(?:the |a |at |uh )?(?:taurus|tourus|tour us|tore us)\b", "a torus"),
+    (r"\b(?:rhom?bus|rom bus)\b", "rhombus"), (r"\bpair of bola\b", "parabola"),
+    (r"\b([xy])([23])\b", r"\1^\2"),  # "x2" for x squared
+    (r"\b(dot|cross)-product\b", r"\1 product"),
+    (r"\babout the (?:index|ex|eggs) axis\b", "about the x axis"), (r"\b([xyz])-axis\b", r"\1 axis"),
+    (r"^(?:at|had|and at|ad) (?=(?:an?|another|the)\b)", "add "),
+    (r"^((?:show me|give me|draw) )?(?:to|too) (?=\w+s\b)", lambda m: (m[1] or "") + "two "),
+    (r"\b(\w) is \1 (?=goes|approaches|tends|gets)", r"\1 as \1 "), (r"\bdegrees celsius\b", "degrees"),
+    (r"\brotate at (?=\d|an?\b)", "rotate it by "),
+    (r"^(show me|give me|draw)[,.] ", r"\1 "),
+]
+
+
+UNITS = {w: i for i, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen "
+                                    "fifteen sixteen seventeen eighteen nineteen".split())}
+TENS = {w: 10 * i for i, w in enumerate("twenty thirty forty fifty sixty seventy eighty ninety".split(), 2)} | {"fourty": 40}
+SMALL = "|".join(list(UNITS)[1:10])
+
+
+def digits(s: str) -> str:
+    """Some models write "forty five", others "45". Lone small numbers are left as
+    words: the stage reads those, and "one" isn't always a number."""
+    s = re.sub(rf"\b({'|'.join(TENS)})(?:[ -]({SMALL}))?\b", lambda m: str(TENS[m[1]] + UNITS.get(m[2], 0)), s)
+    s = re.sub(rf"\b(a|\d+|{SMALL}) hundred(?: (?:and )?(\d+|{'|'.join(UNITS)}))?\b",
+               lambda m: str(100 * int(UNITS.get(m[1], 1 if m[1] == "a" else m[1])) + (int(UNITS.get(m[2], m[2])) if m[2] else 0)), s)
+    number = rf"\d+|{'|'.join(UNITS)}"
+    s = re.sub(rf"(?<!\bthe )(?<!\bthis )(?<!\bthat )\b(?:({number}) )?point((?: ?(?:{SMALL}|zero|oh|\d+))+)\b",
+               lambda m: f"{UNITS.get(m[1], m[1] or 0)}." + "".join(str(UNITS.get(w, 0 if w == "oh" else w)) for w in m[2].split()), s)
+    s = re.sub(r"\b(\d+(?:\.\d+)?|one|two|three) and (?:a|one) half\b", lambda m: str(float(UNITS.get(m[1], m[1])) + 0.5), s)
+    return re.sub(r"\b(two|three|2|3)[ -]?(?:d|dee)\b", lambda m: {"two": "2", "three": "3"}.get(m[1], m[1]) + "d", s)
+
+
+def tidy(heard: str) -> str:
+    """What was most likely meant, in the plain form a typed request has."""
+    s = re.sub(r"\s+", " ", heard.lower()).strip(" .,?!…\"“”-")
+    s = re.sub(r"^(?:(?:um+|uh+|so|okay|ok|alright|all right|well)[,.]? )+(?=\S)", "", s)
+    for pattern, meant in MISHEARD:
+        s = re.sub(pattern, meant, s)
+    s = digits(s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+ASKING = r"""^(?:please |then |now |and |also |just |next |maybe |actually |sorry |no )*(?:
+    show|draw|plot|graph|give|make|do|put|add|remove|delete|take|get|drop|hide|use|set|change|turn|move|shift|slide|push|pull|rotate|spin|tilt|flip|
+    reflect|scale|stretch|shrink|grow|enlarge|expand|double|triple|halve|quarter|square|cube|increase|decrease|raise|lower|reduce|multiply|divide|subtract|
+    swap|switch|replace|reverse|negate|invert|transpose|undo|redo|reset|restart|start|go|come|zoom|pan|center|centre|look|view|display|create|build|
+    generate|visuali[sz]e|illustrate|demonstrate|animate|play|approximate|differentiate|integrate|find|compute|calculate|expand|try|let|bring|keep|
+    inscribe|circumscribe|fit|compare|separate|apply|point|align|clear|include|insert|convert|morph|transform|extend|widen|narrow|lift|drag|round|
+    more|less|fewer|bigger|smaller|larger|taller|shorter|wider|closer|further|farther|another|same|again|back|
+    can|could|would|will|i'd|i\ want|i\ would|i\ need|we\ need|let's|lets|what|what's|how|how's|help)\b"""
+TALKING = r"""\b(?:is|are|was|were|isn't|aren't|means?|meant|we|we're|we've|they|they're|you|you're|you'll|he|she|because|since|therefore|think|know|remember|
+    has|have|had|gives|gets|looks|equals|called|tells|says|said|which|why|who|there's|that's|it's|here's|this\ is|i|i'm|i've|i'll|does|did|don't|doesn't)\b"""
+
+
+def is_request(s: str) -> bool:
+    """Whether a tidied sentence asks for something, rather than explaining it.
+
+    "a circle inside a square" and "double the height" do; "the derivative is
+    the slope of this line" doesn't.
+    """
+    if re.search(ASKING, s, re.X) or re.match(rf"[\w' -]{{1,24}} (?:equals?|is equal to) (?:-|minus |negative )?(?:\d|{'|'.join(UNITS)})", s):
+        return True
+    return bool(s) and not re.search(TALKING, re.sub(r"\b[ijk]-hat\b", " ", s), re.X) and len(s.split()) <= 18

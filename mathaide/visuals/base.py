@@ -1,0 +1,326 @@
+"""The base classes every visual is built on."""
+from __future__ import annotations
+
+import numpy as np
+import sympy as sp
+
+from mathaide import style
+from mathaide.edits import Part
+from mathaide.analysis import Function, number, x
+from mathaide.knobs import Knob
+from mathaide.pieces import Fill, Plane, Stroke, circle, corners, formula, text
+from mathaide.request import RequestError
+
+
+class Visual:
+    """What every visual shares: a plane, controls, formulas and notes.
+
+    To add a visual, subclass this (or Plot, for one function of x), create the
+    controls in `setup`, draw in `redraw`, and list it in visuals/__init__.py.
+    Everything drawn should follow from the controls' current values; `redraw`
+    runs whenever one of them moves.
+    """
+    kind = ""
+    title = ""
+    uses_function = False
+    subjects = {"function"}  # the settings that say what the visual is of
+    # Shown when a request doesn't say what it's of. The first is the default;
+    # asking again moves on to the next.
+    examples: list[dict] = [{}]
+    formula_size = 0.36
+    animated = False  # True redraws every frame, for things that never sit still
+
+    def __init__(self, params: dict):
+        self.plane = Plane()
+        self.controls: list = []
+        self.eased: list = []  # other gliding values, e.g. vector tips
+        self.hover: float | None = None
+        self.reveal = 0.0
+        self.clock = 0.0
+        self.dirty = True
+        self.under, self.over = [], []
+        self.solids: list = []  # pieces in 3D space rather than flat on the screen
+
+        self.heading = Fill(style.INK)
+        self.formula_main = Fill(style.MAIN)
+        self.formula_built = Fill(style.ACCENT)
+        self.notes = Fill(style.MUTED)
+        self._written = None
+
+        self.setup(params)
+        top = style.SIDE[3]
+        for control in self.controls:
+            control.place(top)
+            top -= control.height
+        self.notes_top = top - 0.15
+
+    # -- For subclasses ------------------------------------------------------
+
+    def setup(self, params: dict):
+        raise NotImplementedError
+
+    def update(self, params: dict):
+        """Apply a follow-up request such as "degree 9" to this visual."""
+        self.accept(params)
+
+    def needs_rebuild(self, params: dict) -> bool:
+        """True if a follow-up changes too much to adjust in place."""
+        return False
+
+    def carry_over(self) -> dict:
+        """Settings a rebuilt version keeps unless the request changes them."""
+        return {}
+
+    def formulas(self) -> tuple:
+        """Two pieces of maths for the top line: LaTeX, or lists mixing in matrices."""
+        return "", ""
+
+    def readout(self) -> list[str]:
+        """Lines of text beneath the controls."""
+        return []
+
+    def grab(self, point):
+        """Return something with .drag(point) if the point is on a handle."""
+        return None
+
+    def redraw(self):
+        raise NotImplementedError
+
+    # -- Shared machinery ----------------------------------------------------
+
+    @property
+    def mobjects(self) -> list:
+        controls = [m for c in self.controls for m in c.mobjects]
+        return [*self.plane.mobjects, *self.under, *self.over,
+                self.heading, self.formula_main, self.formula_built, self.notes, *controls]
+
+    def accept(self, params: dict, *allowed: str):
+        extra = set(params) - set(allowed) - {"function"}
+        if extra:
+            raise RequestError(f"This visual doesn't have {SETTABLE[sorted(extra)[0]]} to set.")
+
+    def step(self, dt: float):
+        moving = [control.step(dt) for control in self.controls]
+        for control, moved in zip(self.controls, moving):
+            if moved:
+                control.draw()
+        moving += [value.step(dt) for value in self.eased]
+        if self.reveal < 1:
+            self.reveal = min(1.0, self.reveal + dt / 0.7)
+            self.dirty = True
+        self.clock += dt
+        if any(moving) or self.dirty or self.animated:
+            self.dirty = False
+            self.redraw()
+            self._write()
+
+    def _write(self):
+        main, built = self.formulas()
+        lines = self.readout()
+        if self._written == (main, built, lines):  # typesetting is the slowest part
+            return
+        self._written = (main, built, lines)
+        self.heading.draw(text(self.title, (style.PLOT[0], style.TITLE_Y), 0.32))
+        after_main = self._formula(self.formula_main, main, style.PLOT[0], 4.6)
+        left = after_main + 0.55 if main else after_main
+        self._formula(self.formula_built, built, left, style.SIDE[1] - left)
+        self.notes.draw(*(
+            text(line, (style.SIDE[0], self.notes_top - 0.36 * (i + 1)), 0.23, max_width=3.1)
+            for i, line in enumerate(lines)))
+
+    def _formula(self, mobject, maths, left, room) -> float:
+        points = formula(maths, (left, style.FORMULA_Y), self.formula_size, max_width=room)
+        mobject.draw(points)
+        return float(points[:, 0].max()) if len(points) else left
+
+
+SETTABLE = {
+    "at": "a point", "degree": "a degree", "interval": "a range", "count": "rectangles",
+    "rule": "left/mid/right", "error": "an error view", "terms": "a number of terms",
+    "epsilon": "an epsilon", "h": "a step", "side": "a side", "wave": "a wave", "vectors": "vectors",
+    "matrices": "a matrix", "operation": "vector operations", "eigen": "eigenvectors", "size": "a size",
+    "shape": "a shape", "n": "a number of sides", "sort": "a kind", "given": "sizes", "measures": "sizes", "solid": "a third dimension",
+    "group": "several shapes", "inside": "several shapes", "sizes": "sizes",
+}
+
+
+class Editable:
+    """For visuals whose numbers can be changed by naming them; see edits.py."""
+    last_named: str | None = None  # what "it" means
+    colours: dict[str, str] = {}
+
+    def remember_start(self):
+        self.past: list[dict] = []
+        self.at_first = {name: np.array(p.get(), float) for name, p in self.parts().items()}
+
+    def parts(self) -> dict[str, Part]:
+        raise NotImplementedError
+
+    def column_names(self) -> list[str]:
+        """Names of the parts that are columns of a matrix."""
+        return []
+
+    def after_edit(self):
+        self.fit()
+        self.dirty = True
+
+
+class Adjustable:
+    """For visuals whose controls can be changed by talking about them; see knobs.py."""
+    last_named: str | None = None  # the control "it" means
+
+    def knobs(self) -> list[Knob]:
+        """Numbers that can be changed by name; the first is what a bare "more" means."""
+        return []
+
+    def switches(self) -> list[tuple]:
+        """(words, what they do) for settings that aren't numbers; each returns a note."""
+        return []
+
+    def choose(self, choice, value, note):
+        def run():
+            choice.set(value)
+            choice.draw()
+            return note
+        return run
+
+    def snapshot(self):
+        plane = self.plane
+        return ([(c, c.target, c.low, c.high) if hasattr(c, "target") else (c, c.value) for c in self.controls],
+                plane.remember())
+
+    def restore(self, saved):
+        controls, view = saved
+        for control, value, *limits in controls:
+            if limits:
+                control.target, (control.low, control.high) = value, limits
+            else:
+                control.value = value
+            control.draw()
+        self.plane.restore(view)
+        self.dirty = True
+
+
+class Plot(Adjustable, Visual):
+    """One function on a plane, with a read-out under the mouse."""
+    kind = "plot"
+    title = "Graph"
+    uses_function = True
+    default = sp.sin(x)
+    examples = [dict(function=f) for f in (
+        sp.sin(x), x**2 / 2, x**3 / 4 - x, sp.exp(-x**2), 1 / x)]
+
+    def __init__(self, params: dict):
+        self.f = Function(params.get("function", self.default))
+        self.curve = Stroke(style.MAIN, 5)
+        self.probe = Stroke(style.MUTED, 1.5)
+        self.probe_dots = Fill(style.INK)
+        super().__init__(params)
+
+    def setup(self, params: dict):
+        self.accept(params, "at", "interval")
+        self.frame(params.get("at", 0.0), params.get("interval"))
+
+    def update(self, params: dict):
+        self.accept(params, "interval")
+        if "interval" in params:
+            self.plane.look_at(params["interval"], y_centre=(self.plane.y0 + self.plane.y1) / 2)
+
+    def formulas(self) -> tuple:
+        return f"f(x) = {self.f.latex}", ""
+
+    def readout(self) -> list[str]:
+        return self.probe_lines()
+
+    def probe_values(self, at: float) -> list[tuple[str, float]]:
+        return [("f(x)", float(self.f(at)[0]))]
+
+    def redraw(self):
+        self.draw_curve()
+
+    @property
+    def mobjects(self) -> list:
+        controls = [m for c in self.controls for m in c.mobjects]
+        return [*self.plane.mobjects, *self.under, self.curve, *self.over, self.probe, self.probe_dots,
+                self.heading, self.formula_main, self.formula_built, self.notes, *controls]
+
+    def frame(self, centre: float, interval=None):
+        """Start with equal scales on both axes, centred on the point of interest."""
+        xs = interval or (centre - 6.0, centre + 6.0)
+        height = self.f(centre)[0]
+        self.plane.look_at(xs, y_centre=height if np.isfinite(height) and abs(height) > 2 else 0.0)
+
+    def visible(self, xs) -> np.ndarray:
+        """Limit samples to the part already revealed by the opening animation."""
+        return xs[: max(2, int(len(xs) * self.reveal))]
+
+    def draw_curve(self):
+        xs = self.visible(self.plane.samples())
+        step = 0.05 * (self.plane.y1 - self.plane.y0)
+        self.curve.draw(*self.plane.curve(*self.f.sampled(xs, step)))
+
+    def _write(self):
+        super()._write()
+        self._draw_probe()
+
+    def _draw_probe(self):
+        if self.hover is None or self.reveal < 1:
+            self.probe.draw()
+            self.probe_dots.draw()
+            return
+        plane = self.plane
+        sx = plane.to_screen(self.hover, 0)[0, 0]
+        self.probe.draw(corners([(sx, plane.bottom), (sx, plane.top)]))
+        dots = [circle(plane.to_screen(self.hover, y)[0], 0.06)
+                for name, y in self.probe_values(self.hover)
+                if name != "error" and plane.shows(self.hover, y)]
+        self.probe_dots.draw(*dots)
+
+    def probe_lines(self) -> list[str]:
+        if self.hover is None:
+            return []
+        lines = [f"at $x$ = {number(self.hover)}"]
+        for name, value in self.probe_values(self.hover):
+            shown = f"${number(value, 4)}$" if np.isfinite(value) else "undefined"
+            lines.append(f"   ${name}$ = {shown}" if name != "error" else f"   error = {shown}")
+        return lines
+
+
+class PointHandle:
+    """A draggable dot on a curve that drives a slider."""
+
+    def __init__(self, visual: Plot, slider):
+        self.visual, self.slider = visual, slider
+        self.dot = Fill(style.HANDLE)
+
+    def draw(self, xv, yv):
+        plane = self.visual.plane
+        self.position = plane.to_screen(xv, yv)[0] if plane.shows(xv, yv) else None
+        self.dot.draw(*([circle(self.position, 0.13)] if self.position is not None else []))
+
+    position = None
+
+    def hit(self, point) -> bool:
+        return self.position is not None and np.hypot(*(np.asarray(point[:2]) - self.position)) < 0.3
+
+    def drag(self, point):
+        self.slider.set(self.visual.plane.to_maths(point)[0])
+
+
+class TipHandle:
+    """A draggable dot at a point in the plane, e.g. the tip of a vector."""
+
+    def __init__(self, visual: Visual, point, snap: float = 0.1):
+        self.visual, self.point, self.snap = visual, point, snap
+        self.dot = Fill(style.HANDLE)
+        self.position = None
+
+    def draw(self, at):
+        self.position = self.visual.plane.to_screen(*at)[0] if self.visual.plane.shows(*at) else None
+        self.dot.draw(*([circle(self.position, 0.1)] if self.position is not None else []))
+
+    def hit(self, point) -> bool:
+        return self.position is not None and np.hypot(*(np.asarray(point[:2]) - self.position)) < 0.28
+
+    def drag(self, point):
+        self.point.set(np.round(np.array(self.visual.plane.to_maths(point)) / self.snap) * self.snap)

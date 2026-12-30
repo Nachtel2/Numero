@@ -1,0 +1,51 @@
+# What to read out, one per line. "a > b" means: with a on screen, say b.
+show me a taylor series
+show me the taylor series of sine x, degree seven
+taylor series of e to the x at zero with five terms
+taylor series of the natural log of x at two, degree six
+taylor series of cosine x
+taylor series of sin x > add another term
+tangent line of x squared at one
+show me the derivative of x cubed minus three x
+riemann sum of x squared from zero to three with twelve left rectangles
+riemann sum of x^2 > use fifty rectangles
+show me an integral
+fourier series of a square wave with seven terms
+show me a fourier series
+limit of sine x over x as x approaches zero
+limit of one over x as x goes to infinity
+plot e to the negative x squared
+show me a vector
+show me the vectors three one and one two
+vectors (3,1) and (1,2) > cross product
+vectors (3,1) and (1,2) > dot product
+show me a two by two matrix
+show me a three by three matrix
+rotate ninety degrees about the x axis
+a 2x2 matrix > double j hat
+a 2x2 matrix > double v
+a 2x2 matrix > set the second entry of a v to five
+show me the eigenvectors of a three by three matrix
+a 2x2 matrix > show me the determinant
+inverse of a matrix
+show me a triangle
+a three four five triangle
+a circle with radius five
+a circle > make it three d
+a triangle > double the height
+a circle inside a square
+put a cone inside a cylinder
+a cone and a sphere inside a cylinder
+a cone inside a cylinder > make the cylinder taller
+a circle inside a square > remove the circle
+a square > rotate it forty five degrees
+plot x^2 > zoom in
+a circle > undo
+a triangle > make side a ten
+show me a hexagonal prism
+a torus
+a circle > add a square
+two circles
+show me the secant line
+secant line of x^2 > make h smaller
+a triangle > set angle a to thirty degrees

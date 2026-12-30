@@ -1,0 +1,460 @@
+"""The one long-lived manim scene that every visual appears on."""
+from __future__ import annotations
+
+import logging
+import queue
+import re
+
+import numpy as np
+
+from mathaide import style
+from mathaide.manim import FRAME_SHAPE as FRAME, Scene, Window
+from mathaide.pieces import Fill, Stroke, circle, rectangle, text, text_width
+from mathaide.request import NotUnderstood, Request, RequestError, parse
+from mathaide.groups import read_joining
+from mathaide.shapes import IN_SPACE, ON_PAPER, ShapeError
+from mathaide.edits import apply_edits
+from mathaide.knobs import apply_knobs
+from mathaide.examples import matrix_examples
+from mathaide.visuals import VISUALS, examples_for, visual_for
+
+log = logging.getLogger(__name__)
+# What "a different size" moves on to.
+OTHER_SIZES = {(2, 2): (3, 3), (3, 3): (2, 3), (2, 3): (3, 2)}
+HINT = "debug: type a request, e.g.  show me a taylor series"
+
+KEY_BACKSPACE, KEY_ENTER, KEY_ESCAPE = 0xFF08, 0xFF0D, 0xFF1B
+KEY_KEYPAD_ENTER, KEY_F2 = 0xFF8D, 0xFFBF
+KEY_UP, KEY_DOWN = 0xFF52, 0xFF54
+MOD_CTRL = 2
+
+UNDO = r"\W*(?:please )?(?:undo|go back|take that back|never ?mind)(?: that| it| please)*\W*"
+
+
+class StageWindow(Window):
+    """manim's window, kept on one named monitor and passing typed text through."""
+
+    def __init__(self, monitor: str, size: tuple[int, int]):
+        self.wanted_monitor = monitor
+        super().__init__(position_string="OO", size=tuple(size))
+        self.exit_key = None
+
+    def get_monitor(self, index):
+        import screeninfo
+        monitors = screeninfo.get_monitors()
+        for m in monitors:
+            if m.name == self.wanted_monitor:
+                return m
+        log.warning("Monitor %s isn't connected; using the primary one.", self.wanted_monitor)
+        return next((m for m in monitors if m.is_primary), monitors[0])
+
+    def position_from_string(self, _):
+        m, (w, h) = self.monitor, self.default_size
+        return m.x + max(0, (m.width - w) // 2), m.y + max(0, (m.height - h) // 2)
+
+    def on_key_press(self, symbol, modifiers):
+        super().on_key_press(symbol, modifiers)
+        return True  # handled: stops pyglet's default of closing the window on Esc
+
+    def pixel_coords_to_space_coords(self, px, py, relative=False):
+        """Mouse positions on the flat screen, even while the 3D camera is turned."""
+        point = np.array([px * FRAME[0] / self.size[0], py * FRAME[1] / self.size[1], 0.0])
+        return point if relative else point - [FRAME[0] / 2, FRAME[1] / 2, 0]
+
+    def on_text(self, typed: str):
+        if self.scene:
+            self.scene.on_text(typed)
+
+
+class Stage(Scene):
+    default_camera_config = dict(background_color=style.BACKGROUND)
+    listener = None  # what F2 mutes
+    debug = False  # show a text box standing in for voice input
+
+    def setup(self):
+        self.camera.fps = 60
+        self.visual = None
+        self.earlier: list = []  # visuals shown before this one, for "undo"
+        self.example = 0      # which of the visual's examples is showing
+        self.chosen = False   # whether the function on screen was asked for by name
+        self.dragging = None
+        self.requests: queue.Queue[tuple[str, bool]] = queue.Queue()
+        self.typed, self.message, self.clock = "", "", 0.0
+        self.history: list[str] = []
+        self.recall = 0
+        self.prompt_box = Fill(style.PANEL).draw(rectangle(*style.PROMPT))
+        self.prompt_words = Fill(style.INK)
+        self.prompt_hint = Fill(style.MUTED)
+        self.prompt_message = Fill(style.HANDLE)
+        self.voice, self.voice_shown = ("", ""), ("", "")
+        self.voice_dot, self.voice_words = Fill(style.MUTED), Fill(style.MUTED)
+        self.caret = Stroke(style.ACCENT, 3)
+        self.prompt = [self.prompt_message, self.voice_dot, self.voice_words]
+        if self.debug:
+            self.prompt = [self.prompt_box, self.prompt_words, self.prompt_hint, *self.prompt, self.caret]
+        for depth, piece in enumerate(self.prompt):
+            piece.set_z_index(1000 + depth)
+            piece.fix_in_frame()
+        self.add(*self.prompt)
+        self.draw_prompt()
+
+    # -- Requests ------------------------------------------------------------
+
+    def submit(self, request: str, spoken: bool = False):
+        """Ask for something. Safe to call from another thread (e.g. a listener)."""
+        self.requests.put((request, spoken))
+
+    def hearing(self, state: str, words: str | None = None):
+        """What the listener is up to, and what it last heard. Safe from another thread."""
+        self.voice = state, self.voice[1] if words is None else words
+
+    def handle(self, request: str, spoken: bool = False):
+        try:
+            self.apply(request)
+            self.message = ""
+        except NotUnderstood as problem:
+            self.message = "" if spoken else str(problem)  # people say other things too
+        except RequestError as problem:
+            self.message = str(problem)
+            if self.debug:
+                print(f"{request!r} -> refused: {problem}", flush=True)
+        except Exception:  # a bad request must never take the lesson down
+            log.exception("Couldn't draw %r", request)
+            self.message = "Something went wrong drawing that; details are in the terminal."
+        self.draw_prompt()
+
+    def apply(self, request: str):
+        if re.fullmatch(UNDO, request.lower()) and self.earlier and not getattr(self.visual, "past", None):
+            self.show_visual(self.earlier.pop(), again=True)  # nothing left to undo here, so step back
+            self.report(request, ["back to what was there before"])
+            return
+        if hasattr(self.visual, "parts"):
+            changes = apply_edits(request, self.visual)
+            if changes is not None:
+                self.report(request, changes)
+                return
+        joined = self.joined(request)
+        if self.visual and not joined:
+            changes = apply_knobs(request, self.visual)
+            if changes is not None:
+                self.visual.dirty = True
+                self.report(request, changes)
+                return
+        wanted = joined or self.other_dimension(request) or parse(request)
+        if self.debug:
+            print(f"{request!r} -> {wanted.kind or 'about current'} {wanted.params or '(use an example)'}", flush=True)
+        params, current = dict(wanted.params), self.visual
+        kind = self.choose_kind(wanted)
+        same = current is not None and kind == current.kind
+        size = params.pop("size", None)
+        if size == "other":
+            size = OTHER_SIZES.get(current.size if same else (2, 2), (2, 2))
+        if "derive" in params:
+            params["matrices"] = self.derived(params.pop("derive"), params.get("matrices"), size)
+        if kind == "matrix" and "matrices" not in params:
+            if same and size in (None, current.size):
+                size = current.size
+            else:
+                wide = len(params["vectors"][0]) if "vectors" in params else 2
+                self.show_example(kind, {"size": size or (wide, wide)} | params)
+                return
+        if kind == "vector" and "vectors" not in params:
+            crossing = params.get("operation") == "cross"
+            wanted_dims = size or (3 if crossing else current.dims if same else 2)
+            if same and wanted_dims != current.dims and size is None and not wanted.fresh:
+                # "now the cross product": lift the vectors on screen into space
+                params["vectors"] = [(*v, 0.0) for v in current.carry_over()["vectors"]]
+            elif not same or wanted_dims != current.dims:
+                self.show_example(kind, {"size": wanted_dims} | params)
+                return
+            size = wanted_dims
+        elif kind == "vector" and params.get("operation") == "cross":
+            params["vectors"] = [(*v, 0.0) if len(v) == 2 else v for v in params["vectors"]]
+        unchanged = kind == "vector" and same and "vectors" not in params
+        visual = type(current) if unchanged else visual_for(kind, params)
+        if np.isinf(params.get("at", 0.0)) and kind != "limit":
+            raise RequestError("Only limits can go to infinity.")
+        named = bool(visual.subjects & set(params))  # did they say what it's of?
+        if kind == "shape" and same and wanted.fresh:  # carry on from the shape on screen
+            listed = [e["shape"] for e in examples_for(kind, params)]
+            if current.shape.name in listed and listed[self.example % len(listed)] != current.shape.name:
+                self.example = listed.index(current.shape.name)
+            while not named and len(set(listed)) > 1 and listed[(self.example + 1) % len(listed)] == current.shape.name:
+                self.example += 1  # "another shape" should be a different one
+
+        if same and not named:
+            if wanted.fresh or not (params or wanted.context):
+                self.show_example(kind, params | ({"size": size} if size else {}), self.example + 1)
+            elif not params:
+                current.reveal = 0.0  # "show me the taylor series again"
+            elif current.needs_rebuild(params):
+                kept = current.carry_over()
+                if visual.uses_function and "wave" not in kept:
+                    kept["function"] = current.f.expr
+                self.show_visual(visual(kept | params))
+            else:
+                if hasattr(current, "snapshot"):
+                    current.past.append(current.snapshot())  # so "undo" covers these too
+                current.update(params)
+                current.dirty = True
+            return
+        if named:
+            if kind == "shape" and same and wanted.fresh and "shape" in params and not {"given", "measures", "sort"} & set(params) and params["shape"] == current.shape.name:
+                self.show_example(kind, params, self.example + 1)  # "another triangle"
+                return
+            if same and not visual.uses_function and not current.needs_rebuild(params):
+                current.update(params)
+                current.dirty = True
+                return
+            if same and "wave" in params:
+                params = current.carry_over() | params
+            self.show_visual(visual(params))
+            self.chosen = "function" in params
+            return
+
+        # A new topic with nothing named: keep a function they chose, if it works there.
+        both = current is not None and current.uses_function and visual.uses_function
+        if both and not wanted.fresh and (self.chosen or wanted.context):
+            try:
+                self.show_visual(visual({"function": current.f.expr} | params))
+                return
+            except RequestError:
+                pass
+        self.show_example(kind, params)
+
+    def joined(self, text: str):
+        """Adding a shape to those on screen, or taking one away."""
+        if self.visual is None or self.visual.kind != "shape":
+            return None
+        try:
+            params = read_joining(text, self.visual.shape, self.visual.sizes())
+        except ShapeError as error:
+            raise RequestError(str(error)) from error
+        return params and Request("shape", params)
+
+    def other_dimension(self, text: str):
+        """ "Make it 3D" and "make it flat", for a shape."""
+        if self.visual is None or self.visual.kind != "shape" or \
+                not (m := re.fullmatch(r"\W*(?:now |please |can you |show |make |turn |do )*(?:it|that|this)?(?: in| into)?(?: a)? ?(3-?d|2-?d|flat|solid|three dimensional)(?: shape| version)?\W*", text.lower())):
+            return None
+        table, shape = ON_PAPER if m[1][0] in "2f" else IN_SPACE, self.visual.shape
+        if hasattr(shape, "members"):
+            return Request("shape", {"group": [{"shape": table.get(one.name, one.name)} for one in shape.members], "inside": shape.inside})
+        name = shape.name
+        turned = table.get(name, name)
+        return Request("shape", {"shape": turned} | ({"n": round(self.visual.sizes()["sides"])} if name == "polygon" and turned == "prism" else {}))
+
+    def report(self, request, changes):
+        if self.debug:
+            print(f"{request!r} -> {'; '.join(changes)}", flush=True)
+
+    def derived(self, what: str, given, size=None) -> list:
+        """The inverse (shown undoing the original) or transpose of a matrix."""
+        if given and len(given) > 1:
+            raise RequestError(f"I can show the {what} of one matrix at a time.")
+        if given:
+            m = np.array(given[0])
+        elif size is None and self.visual and self.visual.kind == "matrix":
+            m = self.visual.total()
+        elif size and size[0] != size[1]:
+            m = np.array(matrix_examples(size)[0])
+        else:
+            n = size[0] if size else 2
+            m = np.eye(n) + 2 * np.eye(n, k=1)  # its inverse is whole numbers too
+        if what == "transpose":
+            return [tuple(map(tuple, m.T.tolist()))]
+        if m.shape[0] != m.shape[1]:
+            raise RequestError("Only square matrices can have an inverse.")
+        if np.linalg.matrix_rank(m, tol=1e-9) < len(m):
+            raise RequestError("That matrix has no inverse: its determinant is 0.")
+        return [tuple(map(tuple, a.tolist())) for a in (np.linalg.inv(m), m)]
+
+    def show_example(self, kind: str, params: dict, start: int = 0):
+        """Fill in whatever a request left out, from the first example that suits it."""
+        examples = examples_for(kind, params)
+        count = len(examples)
+        order = [(start + i) % count for i in range(count)]
+        if "at" in params:  # "a limit at infinity" should be about infinity
+            order.sort(key=lambda i: examples[i].get("at") != params["at"])
+        problem = None
+        for i in order:
+            try:
+                settings = examples[i] | params
+                built = visual_for(kind, settings)(settings)
+            except RequestError as error:
+                problem = problem or error
+                continue
+            self.show_visual(built)
+            self.example, self.chosen = i, False
+            return
+        raise problem
+
+    def choose_kind(self, wanted) -> str:
+        """Work out what a request is about when it doesn't say."""
+        current, params = self.visual, wanted.params
+        if wanted.kind == "vector" and current and current.kind == "matrix" \
+                and [len(v) for v in params.get("vectors", [])] == [current.size[1]] and "operation" not in params and not wanted.fresh:
+            return "matrix"  # "vector (1, 2)" sets the vector being transformed
+        if wanted.kind == "any":
+            kinds = list(VISUALS)
+            return kinds[(kinds.index(current.kind) + 1) % len(kinds)] if current else "taylor"
+        if wanted.kind:
+            return wanted.kind
+        if "matrices" in params:
+            return "matrix"
+        if "vectors" in params and not (current and current.kind in ("vector", "matrix")):
+            return "vector"
+        if current and not ("function" in params and not current.uses_function):
+            return current.kind
+        return "taylor" if wanted.fresh and not params else "plot"
+
+    def show_visual(self, visual, again=False):
+        if self.visual:
+            self.remove(*self.visual.mobjects)
+            if not again:
+                self.earlier = [*self.earlier[-9:], self.visual]
+        self.visual, self.dragging = visual, None
+        visual.first_view = visual.plane.remember()
+        if hasattr(visual, "snapshot") and not again:
+            visual.past, visual.at_first = [], visual.snapshot()
+        visual.step(0.0)
+        # manim draws equal depths in one blended pass, which muddies overlapping
+        # fills; distinct depths keep every piece crisp and in the order listed.
+        for depth, piece in enumerate(visual.mobjects):
+            piece.set_z_index(depth)
+            if not any(piece is solid for solid in visual.solids):
+                piece.fix_in_frame()
+        self.add(*visual.mobjects)
+        self.aim_camera()
+
+    def aim_camera(self):
+        """Use the visual's 3D camera position, or manim's usual flat one."""
+        view = getattr(self.visual.plane, "frame", None)
+        if view is None:
+            self.frame.to_default_state()
+            return
+        self.frame.set_points(view.get_points())
+        self.frame.set_orientation(view.get_orientation())
+        self.frame.set_field_of_view(view.get_field_of_view())
+
+    # -- Frame loop ----------------------------------------------------------
+
+    def update_mobjects(self, dt):
+        while True:
+            try:
+                self.handle(*self.requests.get_nowait())
+            except queue.Empty:
+                break
+        if self.visual:
+            self.visual.step(dt)
+            self.aim_camera()
+        if self.voice != self.voice_shown:
+            self.draw_voice()
+        before, self.clock = self.clock, self.clock + dt
+        if int(before * 2) != int(self.clock * 2):
+            self.draw_caret()
+        super().update_mobjects(dt)
+
+    def draw_voice(self):
+        self.voice_shown = state, words = self.voice
+        right, y = style.SIDE[1], style.TITLE_Y
+        says = {"starting": "getting ready to listen", "hearing": "listening", "thinking": "one moment",
+                "muted": "muted (F2 to listen)", "broken": words}.get(state) or (f"“{words}”" if words else "listening")
+        line = text(says.replace("$", ""), (right, y), 0.2, align="right", max_width=5.6)
+        self.voice_words.draw(line)
+        colour = {"hearing": style.GOOD, "thinking": style.ACCENT, "broken": style.HANDLE}.get(state, style.MUTED)
+        self.voice_dot.set_fill(colour)
+        self.voice_dot.draw(circle((line[:, 0].min() - 0.2, y + 0.07), 0.065))
+
+    def draw_prompt(self):
+        left, _, bottom, _ = style.PROMPT
+        base = (left + 0.2, bottom + 0.17)
+        shown = self.typed.replace("$", "")
+        self.prompt_words.draw(text(shown, base, 0.26, max_width=12.8))
+        quiet = not shown
+        self.prompt_message.draw(text(self.message if quiet else "", base, 0.26, max_width=12.8))
+        self.prompt_hint.draw(text(HINT if quiet and not self.message else "", (base[0] + 0.1, base[1]), 0.26))
+        self.draw_caret()
+
+    def draw_caret(self):
+        left, _, bottom, top = style.PROMPT
+        if int(self.clock * 2) % 2 or (self.message and not self.typed):
+            self.caret.draw()
+            return
+        at = left + 0.24 + min(text_width(self.typed.replace("$", ""), 0.26), 12.8)
+        self.caret.draw(rectangle(at, at, bottom + 0.1, top - 0.1)[:3] + [[0, 0, 0]])
+
+    # -- Mouse (replaces manim's camera controls) ----------------------------
+
+    def on_mouse_motion(self, point, d_point):
+        if self.visual:
+            plane = self.visual.plane
+            self.visual.hover = plane.to_maths(point)[0] if plane.contains(point) else None
+            self.visual.dirty = True
+
+    def on_mouse_press(self, point, button, mods):
+        if not self.visual:
+            return
+        self.dragging = self.visual.grab(point)
+        if self.dragging is None:
+            self.dragging = next((c for c in self.visual.controls if c.grab(point)), None)
+            if self.dragging:
+                self.dragging.drag(point)
+                self.dragging.draw()
+        if self.dragging is None and self.visual.plane.contains(point):
+            self.dragging = "plane"
+        self.visual.dirty = True
+
+    def on_mouse_drag(self, point, d_point, buttons, modifiers):
+        if self.dragging is None:
+            return
+        if self.dragging == "plane":
+            self.visual.plane.pan(d_point[0], d_point[1])
+        else:
+            self.dragging.drag(point)
+        self.visual.hover = None
+        self.visual.dirty = True
+
+    def on_mouse_release(self, point, button, mods):
+        if hasattr(self.dragging, "release"):
+            self.dragging.release()
+        self.dragging = None
+
+    def on_mouse_scroll(self, point, offset, x_pixel_offset, y_pixel_offset):
+        if self.visual and self.visual.plane.contains(point):
+            self.visual.plane.zoom(0.88 ** y_pixel_offset, point)
+            self.visual.dirty = True
+
+    # -- Keyboard ------------------------------------------------------------
+
+    def on_text(self, typed: str):
+        if self.debug and typed.isprintable():
+            self.typed += typed
+            self.draw_prompt()
+
+    def on_key_press(self, symbol, modifiers):
+        if symbol == ord("q") and modifiers & MOD_CTRL:
+            self.quit_interaction = True
+        elif symbol == KEY_F2 and self.listener:
+            self.listener.toggle()
+        elif not self.debug:
+            return
+        elif symbol in (KEY_ENTER, KEY_KEYPAD_ENTER):
+            if self.typed.strip():
+                self.history.append(self.typed)
+                self.recall = len(self.history)
+                self.submit(self.typed)
+                self.typed = ""
+        elif symbol == KEY_BACKSPACE:
+            self.typed = "" if modifiers & MOD_CTRL else self.typed[:-1]
+        elif symbol == KEY_ESCAPE:
+            self.typed = self.message = ""
+        elif symbol in (KEY_UP, KEY_DOWN) and self.history:
+            self.recall = max(0, min(len(self.history), self.recall + (1 if symbol == KEY_DOWN else -1)))
+            self.typed = self.history[self.recall] if self.recall < len(self.history) else ""
+        else:
+            return
+        self.draw_prompt()
+
+    def on_key_release(self, symbol, modifiers):
+        pass
