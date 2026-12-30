@@ -101,3 +101,7 @@ python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/pip install --no-deps silero-vad==6.3   # its dependencies (PyTorch, CUDA) aren't needed
 .venv/bin/python -m pytest
 ```
+
+## License
+
+[MIT](LICENSE)
