@@ -1,10 +1,12 @@
 """Freeze the current code as one runnable file in playground/.
 
-    .venv/bin/python tools/build_playground.py 02-linear-algebra
+    python tools/build_playground.py 02-linear-algebra
 
 The file holds its own copy of the code, so later changes can't affect it. It
-shares this project's .venv, which keeps it small; don't move or delete that.
+uses this project's .venv, found from where the file is, which keeps it small;
+so it has to stay in playground/. On Windows, run the .cmd file beside it.
 """
+import io
 import shutil
 import sys
 import tempfile
@@ -19,19 +21,27 @@ sys.argv.insert(1, "--debug")  # typed requests stand in for voice
 from mathaide.__main__ import main
 main()
 """
+# Linux and macOS read this first line by line; Python skips it and runs the zip after it.
+SHELL = b"""#!/bin/sh
+exec "$(dirname "$0")/../.venv/bin/python" "$0" "$@"
+"""
+WINDOWS = '@"%~dp0..\\.venv\\Scripts\\python.exe" "%~dp0{name}" %*\r\n@if errorlevel 1 pause\r\n'
 
 
-def build(name: str) -> Path:
-    target = ROOT / "playground" / name
+def build(name: str, folder: Path = ROOT / "playground") -> Path:
+    target = folder / name
     if target.exists():
         sys.exit(f"{target} already exists; pick a new name so older milestones stay as they were.")
-    target.parent.mkdir(exist_ok=True)
+    folder.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         shutil.copytree(ROOT / "mathaide", Path(tmp) / "mathaide", ignore=shutil.ignore_patterns("__pycache__"))
         shutil.copy(ROOT / "settings.toml", Path(tmp) / "mathaide" / "settings.toml")
-        (Path(tmp) / "__main__.py").write_text(MAIN)
-        zipapp.create_archive(tmp, target, interpreter=str(ROOT / ".venv/bin/python"), compressed=True)
+        (Path(tmp) / "__main__.py").write_text(MAIN, encoding="utf-8")
+        packed = io.BytesIO()
+        zipapp.create_archive(tmp, packed, compressed=True)
+    target.write_bytes(SHELL + packed.getvalue())
     target.chmod(0o755)
+    (folder / f"{name}.cmd").write_bytes(WINDOWS.format(name=name).encode())
     return target
 
 

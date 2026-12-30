@@ -27,6 +27,13 @@ MISHEARD = [
     (r"\b(\w) is \1 (?=goes|approaches|tends|gets)", r"\1 as \1 "), (r"\bdegrees celsius\b", "degrees"),
     (r"\brotate at (?=\d|an?\b)", "rotate it by "),
     (r"^(show me|give me|draw)[,.] ", r"\1 "),
+    (r"\bpi (?=charts?\b|graphs?\b)", "pie "), (r"\bbar (?:grass|graft|craft|gras)\b", "bar graph"), (r"\b(?:history|histo|hist a) ?-?grams?\b", "histogram"),
+    (r"\b(?:box|bucks|fox|boxed) (?:plot|plots|blot|plod)\b", "box plot"), (r"\bscatter ?(?:plot|blot|plots)\b", "scatter plot"), (r"\bstandard (?:deviations?|division|deviate|derivation)\b", "standard deviation"),
+    (r"\b(?:kai|chai|ky|kye|high|chi|pi|pie)[ -]?squared? (?=distribution|test)", "chi squared "), (r"\b(?:poison|person|poisson's|possum|pois+ons?) distribution\b", "poisson distribution"),
+    (r"\b(?:by|bi|buy)[ -]?(?:nomial|no meal|gnomial)\b", "binomial"), (r"\b(?:bays|bay|base|bayes|bayes'|bay's|baze|bayes's) (?:theorem|theorum|rule|theory)\b", "bayes theorem"),
+    (r"\b(?:pea|pee)[ -]?value\b", "p value"), (r"\b(?:tea|tee)[ -]?(test|distribution)\b", r"t \1"), (r"\b(a|1|one|the|another) dye\b", r"\1 die"), (r"\b(?:media|medium)(?= (?:of|and mode)\b)", "median"),
+    (r"\bx to the (?:end ?-?points?|nth points?|end points?|in points)\b", "x to the n points"), (r"\b([xy])-(squared|cubed)\b", r"\1 \2"), (r"^(set|make|change) (?:into|in to|end to|and to) (?=\w+$)", r"\1 n to "),
+    (r"^(?:jade|shape|shaved?|shades) (?=between|above|below|within|the)", "shade "), (r"\b(?:buying,? )?no meal distribution\b", "binomial distribution"), (r"\bquartel(s?)\b|\bquarter aisle(s?)\b", lambda m: "quartile" + (m[1] or m[2] or "")),
 ]
 
 
@@ -42,6 +49,8 @@ def digits(s: str) -> str:
     s = re.sub(rf"\b({'|'.join(TENS)})(?:[ -]({SMALL}))?\b", lambda m: str(TENS[m[1]] + UNITS.get(m[2], 0)), s)
     s = re.sub(rf"\b(a|\d+|{SMALL}) hundred(?: (?:and )?(\d+|{'|'.join(UNITS)}))?\b",
                lambda m: str(100 * int(UNITS.get(m[1], 1 if m[1] == "a" else m[1])) + (int(UNITS.get(m[2], m[2])) if m[2] else 0)), s)
+    s = re.sub(rf"\b(a|\d+|{SMALL}) thousand\b", lambda m: str(1000 * int(UNITS.get(m[1], 1 if m[1] == "a" else m[1]))), s)
+    s = re.sub(r"(?<![\d,])(\d{1,3}),(\d{3})\b(?!,)", r"\1\2", s)  # "5,000"; a list has spaces after its commas
     number = rf"\d+|{'|'.join(UNITS)}"
     s = re.sub(rf"(?<!\bthe )(?<!\bthis )(?<!\bthat )\b(?:({number}) )?point((?: ?(?:{SMALL}|zero|oh|\d+))+)\b",
                lambda m: f"{UNITS.get(m[1], m[1] or 0)}." + "".join(str(UNITS.get(w, 0 if w == "oh" else w)) for w in m[2].split()), s)
@@ -64,11 +73,16 @@ ASKING = r"""^(?:please |then |now |and |also |just |next |maybe |actually |sorr
     reflect|scale|stretch|shrink|grow|enlarge|expand|double|triple|halve|quarter|square|cube|increase|decrease|raise|lower|reduce|multiply|divide|subtract|
     swap|switch|replace|reverse|negate|invert|transpose|undo|redo|reset|restart|start|go|come|zoom|pan|center|centre|look|view|display|create|build|
     generate|visuali[sz]e|illustrate|demonstrate|animate|play|approximate|differentiate|integrate|find|compute|calculate|expand|try|let|bring|keep|
+    roll|toss|throw|sort|order|shade|sample|shuffle|repeat|draw|
     inscribe|circumscribe|fit|compare|separate|apply|point|align|clear|include|insert|convert|morph|transform|extend|widen|narrow|lift|drag|round|
     more|less|fewer|bigger|smaller|larger|taller|shorter|wider|closer|further|farther|another|same|again|back|
     can|could|would|will|i'd|i\ want|i\ would|i\ need|we\ need|let's|lets|what|what's|how|how's|help)\b"""
 TALKING = r"""\b(?:is|are|was|were|isn't|aren't|means?|meant|we|we're|we've|they|they're|you|you're|you'll|he|she|because|since|therefore|think|know|remember|
     has|have|had|gives|gets|looks|equals|called|tells|says|said|which|why|who|there's|that's|it's|here's|this\ is|i|i'm|i've|i'll|does|did|don't|doesn't)\b"""
+
+
+# Names that would otherwise sound like talking: "the mean of 3 and 5", "sample means".
+QUIET = r"\b[ijk]-hat\b|^(?:the )?(?:sample )?means?(?=,| of\b| and\b| median\b|$)|\bsample means\b|\bmean (?=-?\d)|\bthe (?:sample |population )?mean\b"
 
 
 def is_request(s: str) -> bool:
@@ -79,4 +93,4 @@ def is_request(s: str) -> bool:
     """
     if re.search(ASKING, s, re.X) or re.match(rf"[\w' -]{{1,24}} (?:equals?|is equal to) (?:-|minus |negative )?(?:\d|{'|'.join(UNITS)})", s):
         return True
-    return bool(s) and not re.search(TALKING, re.sub(r"\b[ijk]-hat\b", " ", s), re.X) and len(s.split()) <= 18
+    return bool(s) and not re.search(TALKING, re.sub(QUIET, " ", s), re.X) and len(s.split()) <= 18

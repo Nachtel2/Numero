@@ -1,7 +1,8 @@
-# Which monitor every window opens on (names as listed by `xrandr --listmonitors`).
-# If it isn't connected, the primary monitor is used.
-monitor = "DP-0"
-window_size = [1600, 900]
+# Which monitor every window opens on, for each system: a name, a number from 1,
+# or "" for the primary one. If it isn't connected, the primary one is used, and
+# the terminal lists what there is.
+monitor = {linux = "DP-0", windows = "", macos = ""}
+window_size = [1600, 900]       # shrunk if it doesn't fit
 
 [voice]
 enabled = true

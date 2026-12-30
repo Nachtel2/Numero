@@ -12,6 +12,8 @@ THIRD = "#B99BE0"     # a third direction, in space
 HANDLE = "#FC6255"    # anything that can be dragged
 GOOD = "#83C167"      # regions where something holds
 
+PALETTE = (MAIN, ACCENT, THIRD, GOOD, HANDLE, "#F4A9C0", "#5CD0B3", "#C98A4B", "#9CDCEB", "#A8A29A")  # parts of a whole
+
 # Screen regions in manim units (the frame is 14.22 x 8): left, right, bottom, top
 PLOT = (-6.9, 3.35, -3.05, 2.45)
 SIDE = (3.75, 6.85, -3.05, 2.45)

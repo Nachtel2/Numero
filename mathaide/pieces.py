@@ -56,6 +56,14 @@ def surround(box) -> list[np.ndarray]:
     return [rectangle(-9, 9, top, 5), rectangle(-9, 9, -5, bottom), rectangle(-9, left, bottom, top), rectangle(right, 9, bottom, top)]
 
 
+def dashes(p, q, length=0.12) -> list[np.ndarray]:
+    """A dashed line between two screen points."""
+    p, q = np.asarray(p, float)[:2], np.asarray(q, float)[:2]
+    n = max(1, round(np.hypot(*(q - p)) / length / 2))
+    ends = [(p + (q - p) * (2 * i) / (2 * n - 1), p + (q - p) * (2 * i + 1) / (2 * n - 1)) for i in range(n)]
+    return [corners(pair) for pair in ends]
+
+
 def circle(centre, radius) -> np.ndarray:
     n = 16
     angles = np.linspace(0, 2 * np.pi, 2 * n + 1)
@@ -217,6 +225,8 @@ class Fill(VMobject):
 class Plane:
     """Maths coordinates inside a rectangle of the screen, with grid and labels."""
 
+    across = up = True  # whether each axis is numbered; charts of named things don't need both
+
     def __init__(self, box=style.PLOT):
         self.left, self.right, self.bottom, self.top = box
         self.backdrop = Fill(style.PANEL).draw(rectangle(*box))
@@ -346,13 +356,13 @@ class Plane:
         size = 0.17
         axis_y = float(np.clip(self.to_screen(0, 0)[0, 1], self.bottom + 0.3, self.top))
         axis_x = float(np.clip(self.to_screen(0, 0)[0, 0], self.left + 0.05, self.right - 0.55))
-        for v in ticks(self.x0, self.x1, 11):
+        for v in ticks(self.x0, self.x1, 11) if self.across else []:
             sx = self.to_screen(v, 0)[0, 0]
             line = corners([(sx, self.bottom), (sx, self.top)])
             (axes if v == 0 else lines).append(line)
             if v != 0 and self.left + 0.25 < sx < self.right - 0.25:
                 labels.append(text(tick_label(v), (sx, axis_y - 0.24), size, "center"))
-        for v in ticks(self.y0, self.y1, 7):
+        for v in ticks(self.y0, self.y1, 7) if self.up else []:
             sy = self.to_screen(0, v)[0, 1]
             line = corners([(self.left, sy), (self.right, sy)])
             (axes if v == 0 else lines).append(line)
@@ -475,9 +485,12 @@ class Choice:
 
     def _cells(self):
         left, right = style.SIDE[:2]
-        width = (right - left) / len(self.options)
-        return [(name, value, left + i * width, left + (i + 1) * width)
-                for i, (name, value) in enumerate(self.options.items())]
+        widths = np.full(len(self.options), (right - left) / len(self.options))
+        needed = np.array([text_width(name, 0.2) + 0.14 for name in self.options])
+        if (needed > widths).any():  # long names get more of the row
+            widths = needed * (right - left) / needed.sum()
+        ends = left + np.r_[0, np.cumsum(widths)]
+        return [(name, value, a, b) for (name, value), a, b in zip(self.options.items(), ends, ends[1:])]
 
     def set(self, value):
         self.value = value
@@ -485,7 +498,7 @@ class Choice:
     def draw(self):
         words = [text(self.label, (style.SIDE[0], self.row + 0.27), 0.23)]
         for name, value, a, b in self._cells():
-            words.append(text(name, ((a + b) / 2, self.row - 0.1), 0.2, "center"))
+            words.append(text(name, ((a + b) / 2, self.row - 0.1), 0.2, "center", max_width=b - a - 0.06))
             if value == self.value:
                 self.chosen.draw(rectangle(a, b, self.row - 0.23, self.row + 0.15))
         self.words.draw(*words)

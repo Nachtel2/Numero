@@ -166,7 +166,7 @@ VAGUE = {
                "show me a linear combination", "show me a projection"],
     "matrix": ["show me a matrix", "multiply two matrices", "what does a matrix do to space", "show me a rotation",
                "show me eigenvectors", "show me a shear", "show me a linear transformation", "what is a determinant"],
-    "plot": ["show me a function", "plot something", "draw a parabola", "show me a sine wave", "show me a bell curve"],
+    "plot": ["show me a function", "plot something", "draw a parabola", "show me a sine wave"],
 }
 
 

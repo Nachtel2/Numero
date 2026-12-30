@@ -21,6 +21,7 @@ from mathaide.analysis import x
 from mathaide.examples import LARGEST, as_rows, describe, grow, matrix_examples
 from mathaide.groups import read_group
 from mathaide.shapes import ShapeError, read_shape
+from mathaide.stats import StatsError, read_stats
 
 
 class RequestError(ValueError):
@@ -60,7 +61,7 @@ HINTS = [
 ]
 FRESH = r"\b(another|different|examples?|new|random|else)\b"
 CONTEXT = r"\b(the|this|that|its|it|same|now|again)\b"
-HELP = ("I can show Taylor and Fourier series, limits, derivatives, integrals, vectors, matrices, graphs and shapes. "
+HELP = ("I can show Taylor and Fourier series, limits, derivatives, integrals, vectors, matrices, graphs, shapes and statistics. "
         "Try: show me a limit")
 
 NUM = r"(-?\s*(?:(?:\d+\.?\d*|\.\d+)\s*(?:pi|e\b)?|pi|e\b)(?:\s*/\s*\d+)?)"
@@ -143,6 +144,13 @@ def parse(text: str) -> Request:
         s = re.sub(pattern, new, s)
 
     p = req.params
+    try:
+        found = read_stats(s, _find_function)
+    except StatsError as error:
+        raise RequestError(str(error)) from error
+    if found is not None:
+        req.kind, req.params = found
+        return req
     try:
         shape = read_group(s) or read_shape(s)
     except ShapeError as error:

@@ -20,7 +20,7 @@ from mathaide.voice.audio import RATE
 
 # Words worth expecting, for models that can be given a hint.
 HINT = ("Taylor series of sine x, Fourier series, Riemann sum, secant line, eigenvectors of a 3x3 matrix, "
-        "double j-hat, add a square, two circles, a torus.")
+        "double j-hat, add a square, two circles, a torus, bar graph, standard deviation, binomial.")
 
 
 class Transcriber(Protocol):

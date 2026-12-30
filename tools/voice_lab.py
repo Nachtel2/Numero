@@ -26,7 +26,7 @@ from mathaide.voice.spoken import is_request, tidy  # noqa: E402
 
 
 def phrases():
-    lines = (ROOT / "tools" / "voice_phrases.txt").read_text().splitlines()
+    lines = (ROOT / "tools" / "voice_phrases.txt").read_text(encoding="utf-8").splitlines()
     for number, line in enumerate(line for line in lines if line.strip() and not line.startswith("#")):
         before, _, said = line.rpartition(" > ")
         yield f"{number:03d}", before, said

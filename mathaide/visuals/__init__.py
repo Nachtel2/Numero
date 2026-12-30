@@ -3,10 +3,13 @@ import numpy as np
 
 from mathaide.examples import SPACE_VECTORS, matrix_examples
 from mathaide.visuals.base import Plot
+from mathaide.visuals.chance import Bayes, Distribution, Test
+from mathaide.visuals.data import CHARTS, Data, Scatter
 from mathaide.visuals.fourier import Fourier
 from mathaide.visuals.limit import Limit
 from mathaide.visuals.matrices import Matrices
 from mathaide.visuals.riemann import Riemann
+from mathaide.visuals.sampling import SAMPLING, Sampling
 from mathaide.shapes import SOLID
 from mathaide.visuals.groups import FlatTogether, SolidTogether
 from mathaide.visuals.shapes import FlatShapes, SolidShapes
@@ -15,7 +18,8 @@ from mathaide.visuals.tangent import Tangent
 from mathaide.visuals.taylor import Taylor
 from mathaide.visuals.vectors import Vectors
 
-VISUALS = {v.kind: v for v in (Plot, Taylor, Tangent, Riemann, Fourier, Limit, Vectors, Matrices, FlatShapes)}
+VISUALS = {v.kind: v for v in (Plot, Taylor, Tangent, Riemann, Fourier, Limit, Vectors, Matrices, FlatShapes,
+                              Data, Scatter, Distribution, Sampling, Test, Bayes)}
 
 
 def visual_for(kind: str, params: dict):
@@ -23,6 +27,10 @@ def visual_for(kind: str, params: dict):
     if kind == "vector":
         flat = params.get("size", 2) == 2 and all(len(v) == 2 for v in params.get("vectors", []))
         return Vectors if flat else SpaceVectors
+    if kind == "data":
+        return CHARTS[params.get("chart", "bars")]
+    if kind == "sampling":
+        return SAMPLING[params.get("about", "means")]
     if kind == "shape" and "group" in params:
         return SolidTogether if params["group"][0]["shape"] in SOLID else FlatTogether
     if kind == "shape":
@@ -40,6 +48,9 @@ def examples_for(kind: str, params: dict) -> list[dict]:
         # The clearest cross product has both vectors on the floor and the result straight up.
         first = [[(2.0, 0.0, 0.0), (1.0, 1.5, 0.0)]] if params.get("operation") == "cross" else []
         return [dict(vectors=v) for v in first + SPACE_VECTORS]
+    if kind in ("data", "sampling"):
+        key = "chart" if kind == "data" else "about"
+        return [e for e in VISUALS[kind].examples if params.get(key) in (None, e[key])]
     if kind == "shape":
         wanted = [e for e in VISUALS[kind].examples if params.get("shape") in (None, e["shape"]) and params.get("n") in (None, e.get("n"))]
         if "solid" in params:

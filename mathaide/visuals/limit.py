@@ -1,9 +1,5 @@
 from __future__ import annotations
 
-import signal
-import threading
-from contextlib import contextmanager
-
 import numpy as np
 import sympy as sp
 
@@ -12,6 +8,7 @@ from mathaide.analysis import number, x
 from mathaide.knobs import Knob
 from mathaide.pieces import Fill, Slider, Stroke, circle, corners, rectangle
 from mathaide.request import RequestError
+from mathaide.system import time_limit
 from mathaide.visuals.base import Plot
 
 
@@ -225,22 +222,3 @@ def _limit(f, a, side) -> float | None:
     if np.abs(tail).min() > 1e3 and np.all(np.diff(np.abs(tail)) > 0):
         return float(np.sign(tail[-1]) * np.inf)
     return float(tail[-1]) if np.ptp(tail) < 1e-2 * max(1, abs(tail[-1])) else None
-
-
-@contextmanager
-def time_limit(seconds: float):
-    """Interrupt a slow calculation, so one hard limit can't freeze the lesson."""
-    if threading.current_thread() is not threading.main_thread():
-        yield
-        return
-
-    def stop(*_):
-        raise TimeoutError
-
-    previous = signal.signal(signal.SIGALRM, stop)
-    signal.setitimer(signal.ITIMER_REAL, seconds)
-    try:
-        yield
-    finally:
-        signal.setitimer(signal.ITIMER_REAL, 0)
-        signal.signal(signal.SIGALRM, previous)

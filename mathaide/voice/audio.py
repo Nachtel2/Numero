@@ -11,6 +11,20 @@ RATE = 16_000
 FRAME = 512  # samples: 32 ms, the size Silero needs
 
 
+def find_device(name: str | None, devices, usual: int = 0) -> int | None:
+    """The number of the first microphone whose name contains `name`; None for the system's choice.
+
+    Windows lists each one several times, once per sound system. The `usual` one
+    comes first: it converts any microphone's sound to the rate we need.
+    """
+    if not name:
+        return None
+    found = [(d["hostapi"] != usual, i) for i, d in enumerate(devices) if name.lower() in d["name"].lower() and d["max_input_channels"] > 0]
+    if not found:
+        raise RuntimeError(f"no microphone is called {name!r}; `python -m sounddevice` lists them")
+    return min(found)[1]
+
+
 class Microphone:
     """The system's chosen microphone, or the first whose name contains `name`."""
 
@@ -21,7 +35,7 @@ class Microphone:
         """Frames for as long as wanted() is true. The microphone is closed afterwards."""
         import sounddevice as sd
         waiting: queue.Queue[np.ndarray] = queue.Queue()
-        with sd.InputStream(samplerate=RATE, blocksize=FRAME, channels=1, dtype="float32", device=self.name,
+        with sd.InputStream(samplerate=RATE, blocksize=FRAME, channels=1, dtype="float32", device=find_device(self.name, sd.query_devices(), sd.default.hostapi),
                             callback=lambda data, *_: waiting.put(data[:, 0].copy())) as stream:
             while wanted():
                 try:

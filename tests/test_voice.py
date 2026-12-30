@@ -284,3 +284,20 @@ def test_noise_is_not_speech(engines):
 def test_saving_and_loading(tmp_path):
     save(tmp_path / "a.wav", speech())
     assert np.allclose(load(tmp_path / "a.wav"), speech(), atol=1e-4)
+
+
+@pytest.mark.parametrize("heard, meant", [
+    ("Standard deviation between x to the endpoints.", "standard deviation between x to the n points"), ("standard deviation of x-squared points", "standard deviation of x squared points"),
+    ("Set into 3.", "set n to 3"), ("flip it 5,000 times", "flip it 5000 times"), ("flip it five thousand times", "flip it 5000 times"), ("Pi chart.", "pie chart"), ("bays theorem", "bayes theorem"),
+    ("vectors 1, 200 and 3, 100", "vectors 1, 200 and 3, 100"),
+])
+def test_statistics_as_heard(heard, meant):
+    assert tidy(heard) == meant
+
+
+@pytest.mark.parametrize("said, asked", [
+    ("the mean of 3 and 5", True), ("mean median and mode", True), ("roll two dice", True), ("sort them", True), ("the mean is the balance point", False),
+    ("so the mean of this data is five", False), ("the median isn't affected by outliers", False), ("the standard deviation tells you the spread", False),
+])
+def test_statistics_asked_for_or_talked_about(said, asked):
+    assert is_request(tidy(said)) == asked

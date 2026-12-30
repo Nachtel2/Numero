@@ -6,6 +6,7 @@ import queue
 import re
 
 import numpy as np
+import screeninfo
 
 from mathaide import style
 from mathaide.manim import FRAME_SHAPE as FRAME, Scene, Window
@@ -15,6 +16,7 @@ from mathaide.groups import read_joining
 from mathaide.shapes import IN_SPACE, ON_PAPER, ShapeError
 from mathaide.edits import apply_edits
 from mathaide.knobs import apply_knobs
+from mathaide.system import monitor_scale, pick_monitor, window_size
 from mathaide.examples import matrix_examples
 from mathaide.visuals import VISUALS, examples_for, visual_for
 
@@ -26,7 +28,7 @@ HINT = "debug: type a request, e.g.  show me a taylor series"
 KEY_BACKSPACE, KEY_ENTER, KEY_ESCAPE = 0xFF08, 0xFF0D, 0xFF1B
 KEY_KEYPAD_ENTER, KEY_F2 = 0xFF8D, 0xFFBF
 KEY_UP, KEY_DOWN = 0xFF52, 0xFF54
-MOD_CTRL = 2
+MOD_CTRL = 2 | 64  # or Command, on a Mac
 
 UNDO = r"\W*(?:please )?(?:undo|go back|take that back|never ?mind)(?: that| it| please)*\W*"
 
@@ -34,19 +36,14 @@ UNDO = r"\W*(?:please )?(?:undo|go back|take that back|never ?mind)(?: that| it|
 class StageWindow(Window):
     """manim's window, kept on one named monitor and passing typed text through."""
 
-    def __init__(self, monitor: str, size: tuple[int, int]):
-        self.wanted_monitor = monitor
-        super().__init__(position_string="OO", size=tuple(size))
+    def __init__(self, monitor: str | int, size: tuple[int, int]):
+        self.chosen_monitor = pick_monitor(screeninfo.get_monitors(), monitor)
+        self.mouse_at = None
+        super().__init__(position_string="OO", size=window_size(size, self.chosen_monitor, monitor_scale(self.chosen_monitor)))
         self.exit_key = None
 
     def get_monitor(self, index):
-        import screeninfo
-        monitors = screeninfo.get_monitors()
-        for m in monitors:
-            if m.name == self.wanted_monitor:
-                return m
-        log.warning("Monitor %s isn't connected; using the primary one.", self.wanted_monitor)
-        return next((m for m in monitors if m.is_primary), monitors[0])
+        return self.chosen_monitor
 
     def position_from_string(self, _):
         m, (w, h) = self.monitor, self.default_size
@@ -58,8 +55,26 @@ class StageWindow(Window):
 
     def pixel_coords_to_space_coords(self, px, py, relative=False):
         """Mouse positions on the flat screen, even while the 3D camera is turned."""
-        point = np.array([px * FRAME[0] / self.size[0], py * FRAME[1] / self.size[1], 0.0])
+        # pyglet's own size, not self.size: on a Mac's Retina screen the mouse is
+        # counted in pixels, while self.size can be in points, half as many.
+        width, height = self._window.get_size()
+        point = np.array([px * FRAME[0] / width, py * FRAME[1] / height, 0.0])
         return point if relative else point - [FRAME[0] / 2, FRAME[1] / 2, 0]
+
+    def on_mouse_motion(self, x, y, dx, dy):
+        self.mouse_at = x, y
+        super().on_mouse_motion(x, y, dx, dy)
+
+    def on_mouse_press(self, x, y, button, mods):
+        self.mouse_at = x, y
+        super().on_mouse_press(x, y, button, mods)
+
+    def on_mouse_drag(self, x, y, dx, dy, buttons, modifiers):
+        """Measures the movement itself: a Mac reports it in points, not pixels."""
+        if self.mouse_at is not None:
+            dx, dy = x - self.mouse_at[0], y - self.mouse_at[1]
+        self.mouse_at = x, y
+        super().on_mouse_drag(x, y, dx, dy, buttons, modifiers)
 
     def on_text(self, typed: str):
         if self.scene:
@@ -182,6 +197,15 @@ class Stage(Scene):
             while not named and len(set(listed)) > 1 and listed[(self.example + 1) % len(listed)] == current.shape.name:
                 self.example += 1  # "another shape" should be a different one
 
+        if kind == "data" and same:
+            if not named and not wanted.context and not current.own and "chart" in params:
+                # A new chart: another example of it, rather than whatever is on screen.
+                self.show_example(kind, params, self.example + 1 if params["chart"] == current.chart else 0)
+                return
+            if named:  # "x^3", or other numbers, in the chart on screen
+                kept = current.carry_over() if "function" in params and current.uses_function else {}
+                params = {k: kept[k] for k in ("over", "count") if k in kept} | {"chart": current.chart} | params
+                visual = visual_for(kind, params)
         if same and not named:
             if wanted.fresh or not (params or wanted.context):
                 self.show_example(kind, params | ({"size": size} if size else {}), self.example + 1)
@@ -203,6 +227,8 @@ class Stage(Scene):
                 self.show_example(kind, params, self.example + 1)  # "another triangle"
                 return
             if same and not visual.uses_function and not current.needs_rebuild(params):
+                if hasattr(current, "snapshot") and kind != "shape":
+                    current.past.append(current.snapshot())
                 current.update(params)
                 current.dirty = True
                 return

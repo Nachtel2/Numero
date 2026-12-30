@@ -140,6 +140,10 @@ SETTABLE = {
     "epsilon": "an epsilon", "h": "a step", "side": "a side", "wave": "a wave", "vectors": "vectors",
     "matrices": "a matrix", "operation": "vector operations", "eigen": "eigenvectors", "size": "a size",
     "shape": "a shape", "n": "a number of sides", "sort": "a kind", "given": "sizes", "measures": "sizes", "solid": "a third dimension",
+    "chart": "a chart", "values": "a list of values", "names": "names", "over": "a range", "bins": "bins", "sample": "a sample", "view": "a view", "own": "values",
+    "pairs": "points", "r": "a correlation", "fit": "a line of best fit", "name": "a distribution", "settings": "settings", "part": "a part to shade",
+    "cumulative": "a running total", "compare": "a normal curve", "total": "a total", "about": "an experiment", "dice": "dice", "trials": "trials", "what": "a population", "p": "a probability", "level": "a confidence level",
+    "z": "a test statistic", "alpha": "a significance level", "tails": "tails", "effect": "an effect", "prior": "a prior", "caught": "a true positive rate", "alarm": "a false positive rate",
     "group": "several shapes", "inside": "several shapes", "sizes": "sizes",
 }
 

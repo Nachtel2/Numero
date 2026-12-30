@@ -7,17 +7,19 @@ import tomllib
 from importlib.resources import files
 from pathlib import Path
 
+from mathaide.system import for_this_system, plain_output
+
 
 def load_settings() -> dict:
     packed = files("mathaide") / "settings.toml"  # present in playground builds
     path = packed if packed.is_file() else Path(__file__).resolve().parent.parent / "settings.toml"
-    return tomllib.loads(path.read_text())
+    return tomllib.loads(path.read_text(encoding="utf-8"))
 
 
 def main():
     args = argparse.ArgumentParser(prog="mathaide", description="A live visual aide for teaching maths.")
     args.add_argument("request", nargs="*", help="what to show first, in plain English")
-    args.add_argument("--monitor", help="open on this monitor instead of the one in settings.toml")
+    args.add_argument("--monitor", help="open on this monitor (a name, or 1, 2...) instead of the one in settings.toml")
     args.add_argument("--snapshot", metavar="FILE", help="save a picture off-screen instead of opening a window")
     args.add_argument("--debug", action="store_true", help="show a text box that stands in for voice input")
     args.add_argument("--no-voice", action="store_true", help="don't listen")
@@ -25,6 +27,7 @@ def main():
     args.add_argument("--transcriber", help="use this one instead of the one in settings.toml")
     args.add_argument("--model", help="the speech model to use, e.g. base.en")
     args = args.parse_args()
+    plain_output()
     logging.basicConfig(level=logging.WARNING)
     if args.debug:
         logging.getLogger("mathaide").setLevel(logging.INFO)
@@ -35,7 +38,7 @@ def main():
         return
 
     settings = load_settings()
-    window = StageWindow(args.monitor or settings["monitor"], settings["window_size"])
+    window = StageWindow(args.monitor or for_this_system(settings["monitor"]), settings["window_size"])
 
     voice = settings["voice"]
     voice["microphone"] = args.microphone or voice["microphone"]
