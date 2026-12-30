@@ -1,8 +1,8 @@
 """Listening: from a microphone to requests the stage understands.
 
     microphone -> detector (is this speech?) -> Cutter (where does the sentence
-    start and end?) -> transcriber (what was said?) -> spoken.tidy (maths words
-    that get misheard) -> stage.submit
+    start and end?) -> transcriber (what was said?) -> codeword (was it said to
+    us?) -> spoken.tidy (maths words that get misheard) -> stage.submit
 
 The detector and the transcriber are the parts to experiment with. Both are
 chosen by name in settings.toml; see detect.py and transcribe.py for adding one.
@@ -25,5 +25,5 @@ def listener_for(settings: dict, stage) -> Listener:
         make_transcriber=lambda: make(TRANSCRIBERS, settings["transcriber"], settings),
         cutter=Cutter(**settings.get("pauses", {})),
         stage=stage,
-        wake_word=settings.get("wake_word", ""),
+        codeword=settings.get("codeword", ""),
     )

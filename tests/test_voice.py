@@ -10,6 +10,7 @@ from mathaide.__main__ import load_settings
 from mathaide.stage import KEY_F2, Stage
 from mathaide.voice import DETECTORS, TRANSCRIBERS, Cutter, make
 from mathaide.voice.audio import FRAME, RATE, Recording, load, save
+from mathaide.voice.codeword import after_codeword
 from mathaide.voice.listener import Listener
 from mathaide.voice.spoken import is_request, tidy
 
@@ -160,11 +161,58 @@ def test_a_breath_does_not_split_a_sentence():
         assert len(screen.asked) == 1  # what was made of the first half is thrown away
 
 
-def test_wake_word_and_talking():
-    sound = np.concatenate([quiet(0.5)] + [speech(), quiet(1)] * 3)
-    lines = ["A circle is round.", "Computer, show me a circle.", "Show me a square."]
-    assert listen(sound, Scripted(lines), wake_word="Computer")[1].asked == ["show me a circle"]
-    assert listen(sound, Scripted(lines))[1].asked == ["computer, show me a circle", "show me a square"]
+def said(*lines, gaps=1.0, codeword="Numero"):
+    """What reaches the stage, and what is shown, when these are said one after another."""
+    gaps = gaps if isinstance(gaps, tuple) else (gaps,) * len(lines)
+    sound = np.concatenate([quiet(0.5)] + [part for gap in gaps for part in (speech(), quiet(gap))])
+    return listen(sound, Scripted(lines), codeword=codeword)[1]
+
+
+def test_nothing_happens_without_the_codeword():
+    lines = ["Show me a square.", "Double the radius.", "Now draw a line here.", "Stop listening.", "Undo."]
+    screen = said(*lines)
+    assert screen.asked == [] and not any(words for _, words in screen.states) and "muted" not in dict(screen.states)
+    assert said(*lines[:2], codeword="").asked == ["show me a square", "double the radius"]  # as before, if it's turned off
+
+
+@pytest.mark.parametrize("lines, asked", [
+    (["Numero, show me a circle.", "Show me a square."], ["show me a circle"]),  # each request needs it
+    (["Okay, now look at this. Numero, plot x squared."], ["plot x squared"]),
+    (["Hey Numero, add a square."], ["add a square"]), (["Numero undo"], ["undo"]),
+    (["Numero, tailor series of sine x."], ["taylor series of sine x"]),
+    (["Numero.", "Show me a circle.", "Show me a square."], ["show me a circle"]),  # a pause after it
+    (["Numero, show me", "a circle"], ["show me a circle"]),
+    (["Numero.", "The area is what we want.", "Show me a circle."], ["show me a circle"]),
+    (["I made this picture with Numero because it is quick."], []), (["The numerator is x.", "Show me the numerator."], []),
+])
+def test_only_what_follows_the_codeword_is_a_request(lines, asked):
+    assert said(*lines).asked == asked
+
+
+def test_it_stops_waiting_after_a_while():
+    screen = said("Numero.", "Show me a circle.", gaps=(12.0, 1.0))
+    assert screen.asked == [] and ("called", None) in screen.states and screen.states[-1][0] == "listening"
+
+
+def test_the_codeword_can_mute():
+    assert said("Numero, stop listening.").states[-1][0] == "muted"
+
+
+@pytest.mark.parametrize("heard, request_", [
+    ("Numo, show me a circle.", "show me a circle"), ("Pneumo double the radius.", "double the radius"), ("New mero, undo.", "undo"),
+    ("New Merrow, undo.", "undo"), ("Heinu mero add a square.", "add a square"), ("Okay, look at that. Numo, show me a histogram.", "show me a histogram"),
+    ("Pneumero.", ""), ("numeros, undo", "undo"),
+])
+def test_misspelled_codewords(heard, request_):
+    assert after_codeword(heard, "Numero")[1] == request_
+
+
+@pytest.mark.parametrize("heard", [
+    "The numerator is x squared.", "Numerator times two.", "Numerous ways to show this.", "Numbers add up to ten.", "Number five, show me that.", "Numeral systems.",
+    "Numerical methods, draw a line.", "No more than three.", "New area is twice as large.", "In Roman numerals, that's ten.", "Show me a circle.", "Now move it.", "Humor me.", ""])
+def test_other_words_are_not_the_codeword(heard):
+    assert after_codeword(heard, "Numero") is None
+    assert after_codeword("Compute the area.", "Computer") is None and after_codeword("Computer, undo", "computer")[1] == "undo"
 
 
 def test_muting_closes_the_microphone():
@@ -241,7 +289,7 @@ def test_what_was_heard_is_shown_and_f2_mutes(stage):
     stage.on_key_press(KEY_F2, 0)
     stage.listener = None
     assert presses == [1]
-    for state in ("starting", "listening", "hearing", "thinking", "muted", "broken"):
+    for state in ("starting", "listening", "called", "hearing", "thinking", "muted", "broken"):
         stage.hearing(state, "it costs $5 " * 30)
         stage.update_mobjects(1 / 60)
         points = stage.voice_words.get_points()

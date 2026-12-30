@@ -184,7 +184,7 @@ def test_other_topics_stay_theirs(words, kind):
     assert found == kind or (found is None and kind == "plot")
 
 
-@pytest.mark.parametrize("words", ["stem and leaf plot", "venn diagram", "show me a random walk"])
+@pytest.mark.parametrize("words", ["stem and leaf plot", "show me a random walk"])
 def test_says_what_it_cannot_draw(words):
     with pytest.raises(RequestError, match="can't"):
         parse(words)

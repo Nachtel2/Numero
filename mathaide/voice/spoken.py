@@ -30,9 +30,20 @@ MISHEARD = [
     (r"\bpi (?=charts?\b|graphs?\b)", "pie "), (r"\bbar (?:grass|graft|craft|gras)\b", "bar graph"), (r"\b(?:history|histo|hist a) ?-?grams?\b", "histogram"),
     (r"\b(?:box|bucks|fox|boxed) (?:plot|plots|blot|plod)\b", "box plot"), (r"\bscatter ?(?:plot|blot|plots)\b", "scatter plot"), (r"\bstandard (?:deviations?|division|deviate|derivation)\b", "standard deviation"),
     (r"\b(?:kai|chai|ky|kye|high|chi|pi|pie)[ -]?squared? (?=distribution|test)", "chi squared "), (r"\b(?:poison|person|poisson's|possum|pois+ons?) distribution\b", "poisson distribution"),
-    (r"\b(?:by|bi|buy)[ -]?(?:nomial|no meal|gnomial)\b", "binomial"), (r"\b(?:bays|bay|base|bayes|bayes'|bay's|baze|bayes's) (?:theorem|theorum|rule|theory)\b", "bayes theorem"),
+    (r"\b(?:by|bi|buy|buying,?)[ -]?(?:nomial|no meal|gnomial|nominal)\b", "binomial"), (r"\b(?:bays|bay|base|bayes|bayes'|bay's|baze|bayes's) (?:theorem|theorum|rule|theory)\b", "bayes theorem"),
     (r"\b(?:pea|pee)[ -]?value\b", "p value"), (r"\b(?:tea|tee)[ -]?(test|distribution)\b", r"t \1"), (r"\b(a|1|one|the|another) dye\b", r"\1 die"), (r"\b(?:media|medium)(?= (?:of|and mode)\b)", "median"),
     (r"\bx to the (?:end ?-?points?|nth points?|end points?|in points)\b", "x to the n points"), (r"\b([xy])-(squared|cubed)\b", r"\1 \2"), (r"^(set|make|change) (?:into|in to|end to|and to) (?=\w+$)", r"\1 n to "),
+    (r"\bhigh ?-?(?:light|lite|lights)\b|\bhi-?lights?\b", "highlight"), (r"\b(?:circum ?-?fer[ae]nces?|sir comference|circumf[a-z]*rence)\b", "circumference"), (r"^(?:(?:a |the )?racer|and eraser|erasure|(?:a )?razor)$", "eraser"),
+    (r"\bhypot ?news\b|\bhigh pot(?:e|a)? ?nuse\b", "hypotenuse"), (r"^martha (?=max|min|root|zero|vert|peak)", "mark the "), (r"^used (?=the .*(?:marker|pen|eraser)$)", "use "),
+    (r"\bpointed x\b", "point at x"), (r"^(?:had|add) appointed\b", "add a point at"), (r"\bboundary,? (?:hit|had) x\b", "boundary at x"),
+    (r"\b(?:mandel|mandle|mendel|mantle|man del|mandal|mandela?)[ -]?(?:brot|bro|broad|brought|bra|brat|bread|braut|bot|brott)t?'?s?(?: set)?\b", "mandelbrot set"), (r"\b(?:julia|julie|giulia|julian|julia's) (?:set|sets|said)\b", "julia set"),
+    (r"\b(?:ven|van|vin|then|vent|wen|when|bend|fen|zen|vend) (?=diagrams?\b)", "venn "), (r"\bcard(?:io|ia|i)(?:id|oid|d|ed|yd)s?\b", "cardioid"), (r"\b(?:mobius|moebius|mo[bv]ius|mobeus|moby(?:us|ous)|möbius) strip\b", "mobius strip"),
+    (r"\b(?:kline|cline|klein|clean|climb|claimed|kleine) bottle\b", "klein bottle"), (r"\b(?:lisa|lissa|liss?a|liza)[ -]?(?:jous?|zhu|ju|joe|jew|sue|jews|jou)\b", "lissajous"), (r"\b(?:tree ?foil|tre foil|trefoil|tray foil) (?:knot|not|nut)\b", "trefoil knot"),
+    (r"\bjul\w*,? (?:a |is |his |ha)?set\b", "julia set"), (r"\bcardio(?:lid| would| it)\b", "cardioid"), (r"\b(?:tandem|tannian|tension|tangents?) plane\b", "tangent plane"), (r"^ahelix\b", "a helix"),
+    (r"\btr[ie]f\w* (?:not|knot|nut)\b", "trefoil knot"), (r"\bslope (?:feels?|filled|fields?)\b", "slope field"), (r"\bnumber (?:lying|lion|lines|lyin)\b", "number line"), (r"\bl[aeiy]ss?[aeiou]\w*(?= (?:curves?|figures?)\b)", "lissajous"),
+    (r"\b([xyz]) square(?=$| [a-z]*(?:plus|minus)\b)", r"\1 squared"), (r"^of (?=[xy]\b)", ""), (r"^((?:shade|highlight|colou?r) only),? (?:yay|hey|ay|eh|gay|day)$", r"\1 a"), (r"^union b\b", "a union b"), (r"^analytic curve$", "elliptic curve"),
+    (r"\bpolar rows\b", "polar rose"), (r"\b(?:victor|vector|factor) (?=fields?\b)", "vector "), (r"\b(?:contra|counter|contour|con tour) (?=maps?\b|plots?\b|lines?\b)", "contour "), (r"\bpiece ?(?:wise|ways|wife|wives)\b", "piecewise"),
+    (r"\b(?:para metric|parametrics?|perimetric|barometric|pair of metric) (?=curves?|equations?)", "parametric "), (r"\b(?:boundry|boundries|bound rees)\b", "boundaries"),
     (r"^(?:jade|shape|shaved?|shades) (?=between|above|below|within|the)", "shade "), (r"\b(?:buying,? )?no meal distribution\b", "binomial distribution"), (r"\bquartel(s?)\b|\bquarter aisle(s?)\b", lambda m: "quartile" + (m[1] or m[2] or "")),
 ]
 
@@ -73,6 +84,7 @@ ASKING = r"""^(?:please |then |now |and |also |just |next |maybe |actually |sorr
     reflect|scale|stretch|shrink|grow|enlarge|expand|double|triple|halve|quarter|square|cube|increase|decrease|raise|lower|reduce|multiply|divide|subtract|
     swap|switch|replace|reverse|negate|invert|transpose|undo|redo|reset|restart|start|go|come|zoom|pan|center|centre|look|view|display|create|build|
     generate|visuali[sz]e|illustrate|demonstrate|animate|play|approximate|differentiate|integrate|find|compute|calculate|expand|try|let|bring|keep|
+    highlight|unhighlight|emphasi[sz]e|colou?r|mark|label|focus|concentrate|erase|clear|wipe|trace|paint|draw|
     roll|toss|throw|sort|order|shade|sample|shuffle|repeat|draw|
     inscribe|circumscribe|fit|compare|separate|apply|point|align|clear|include|insert|convert|morph|transform|extend|widen|narrow|lift|drag|round|
     more|less|fewer|bigger|smaller|larger|taller|shorter|wider|closer|further|farther|another|same|again|back|
@@ -91,6 +103,6 @@ def is_request(s: str) -> bool:
     "a circle inside a square" and "double the height" do; "the derivative is
     the slope of this line" doesn't.
     """
-    if re.search(ASKING, s, re.X) or re.match(rf"[\w' -]{{1,24}} (?:equals?|is equal to) (?:-|minus |negative )?(?:\d|{'|'.join(UNITS)})", s):
+    if re.match(r"(?:f(?: of |\()z\b|(?:-?\d+ is )?[xy] is (?:greater|less|bigger|smaller|more|between|at (?:least|most))\b)", s) or re.search(ASKING, s, re.X) or re.match(rf"[\w' -]{{1,24}} (?:equals?|is equal to) (?:-|minus |negative )?(?:\d|{'|'.join(UNITS)})", s):
         return True
     return bool(s) and not re.search(TALKING, re.sub(QUIET, " ", s), re.X) and len(s.split()) <= 18

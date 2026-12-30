@@ -351,6 +351,30 @@ class Plane:
                 paths.append(corners(self.to_screen(px, py)))
         return paths
 
+    def path(self, xs, ys, jump=np.inf) -> list[np.ndarray]:
+        """Paths for any line through the points, cut at every edge of the box.
+
+        Steps longer than `jump` on the screen are gaps: the two sides of a pole.
+        """
+        points = self.to_screen(xs, ys)
+        p, d = points[:-1], np.diff(points, axis=0)
+        enter, leave = np.zeros(len(d)), np.ones(len(d))
+        with np.errstate(all="ignore"):
+            shown = np.isfinite(d).all(axis=1) & (np.hypot(*d.T) < jump)
+            for k, low, high in ((0, self.left, self.right), (1, self.bottom, self.top)):
+                a, b = (low - p[:, k]) / d[:, k], (high - p[:, k]) / d[:, k]
+                still = d[:, k] == 0
+                shown &= ~still | ((p[:, k] >= low) & (p[:, k] <= high))
+                enter = np.where(still, enter, np.maximum(enter, np.minimum(a, b)))
+                leave = np.where(still, leave, np.minimum(leave, np.maximum(a, b)))
+            shown &= enter < leave
+            starts, ends = p + enter[:, None] * d, p + leave[:, None] * d
+        which = np.flatnonzero(shown)
+        if len(which) == 0:
+            return []
+        breaks = np.flatnonzero((np.diff(which) > 1) | (leave[which[:-1]] < 1) | (enter[which[1:]] > 0)) + 1
+        return [corners(np.concatenate([starts[run], ends[run[-1:]]])) for run in np.split(which, breaks)]
+
     def _draw(self):
         lines, axes, labels = [], [], []
         size = 0.17
@@ -370,6 +394,29 @@ class Plane:
                 labels.append(text(tick_label(v), (axis_x + 0.08, sy - 0.06), size))
         self.grid.draw(*lines)
         self.axes.draw(*axes)
+        self.labels.draw(*labels)
+
+
+class PolarPlane(Plane):
+    """The same plane, ruled in circles and angles."""
+
+    def _draw(self):
+        middle = self.to_screen(0, 0)[0]
+        corner = [np.hypot(a, b) for a in (self.x0, self.x1) for b in (self.y0, self.y1)]
+        inside = self.shows(0, 0)
+        far, near = max(corner), 0.0 if inside else min(abs(v) for v in (self.x0, self.x1, self.y0, self.y1))
+        rings = [r for r in ticks(near, far, 7 if inside else 12) if r > 0][:40]
+        turn = np.linspace(0, 2 * np.pi, 181)
+        self.grid.draw(*(p for r in rings for p in self.path(r * np.cos(turn), r * np.sin(turn))),
+                       *(p for k in range(24) if k % 6 for p in self.line((0, 0), (far * np.cos(k * np.pi / 12), far * np.sin(k * np.pi / 12)))))
+        self.axes.draw(*self.line((-far, 0), (far, 0)), *self.line((0, -far), (0, far)))
+        labels = [text(tick_label(r), at + [0.06, -0.22], 0.17) for r in rings for at in self.to_screen(r, 0)
+                  if self.left < at[0] < self.right - 0.3 and self.bottom + 0.3 < at[1] < self.top]
+        out = min(self.top - middle[1], middle[1] - self.bottom, middle[0] - self.left, self.right - middle[0]) - 0.22
+        if inside and out > 0.8:
+            for k, name in enumerate(("", r"\pi/6", r"\pi/3", r"\pi/2", r"2\pi/3", r"5\pi/6", r"\pi", r"7\pi/6", r"4\pi/3", r"3\pi/2", r"5\pi/3", r"11\pi/6")):
+                if name:
+                    labels.append(text(f"${name}$", middle + out * np.array([np.cos(k * np.pi / 6), np.sin(k * np.pi / 6)]) + [0, -0.06], 0.18, "center"))
         self.labels.draw(*labels)
 
 

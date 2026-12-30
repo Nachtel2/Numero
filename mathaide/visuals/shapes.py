@@ -308,13 +308,13 @@ class FlatShapes(Shapes):
     def on_screen(self, points) -> np.ndarray:
         return self.plane.to_screen(*np.transpose(self.out(points)))
 
-    def redraw(self):
-        d = self.sizes(now=True)
-        c, grow = self.middle(d), self.grown_in()
+    def place(self, points) -> np.ndarray:
+        """From the shape's own coordinates to the screen, as drawn this frame."""
+        c = self.middle(self.sizes(now=True))
+        return self.on_screen(c + (np.asarray(points, float)[:, :2] - c) * self.grown_in())
 
-        def place(points):
-            points = np.asarray(points, float)
-            return self.on_screen(c + (points[:, :2] - c) * grow)
+    def redraw(self):
+        d, place = self.sizes(now=True), self.place
         for (shape, sizes, at), body, rim in zip(self.shape.each(d), self.bodies, self.rims):
             flat = self.geometry(shape, sizes)[:, :2] + at
             outline = np.column_stack([place(flat), np.zeros(len(flat))])
@@ -524,6 +524,11 @@ class SolidShapes(Shapes):
                 if view.contains(spot):
                     words.append(text(f"${latex}$", spot, 0.28, "center"))
         self.names.draw(*words)
+
+    def place(self, points) -> np.ndarray:
+        """From the solid's own coordinates to the flat screen, as drawn this frame."""
+        down = np.array([0, 0, self.shape.tall(self.sizes(now=True)) / 2])
+        return np.array([self.plane.to_screen((np.asarray(p, float) - down) * self.grown_in()) for p in points])
 
     def step(self, dt):
         reach, shown = self.shape.reach(self.sizes()), self.plane.scale.target * 0.44 * (style.PLOT[3] - style.PLOT[2])

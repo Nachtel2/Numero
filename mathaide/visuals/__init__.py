@@ -3,23 +3,29 @@ import numpy as np
 
 from mathaide.examples import SPACE_VECTORS, matrix_examples
 from mathaide.visuals.base import Plot
+from mathaide.visuals.curves import Curve, Pieces, Polar, Several
 from mathaide.visuals.chance import Bayes, Distribution, Test
 from mathaide.visuals.data import CHARTS, Data, Scatter
+from mathaide.visuals.fields import Field, Slopes, SpaceField
 from mathaide.visuals.fourier import Fourier
 from mathaide.visuals.limit import Limit
 from mathaide.visuals.matrices import Matrices
+from mathaide.visuals.planes import ComplexMap, Fractal, NumberLine, Venn
+from mathaide.visuals.relations import Contour, Implicit
 from mathaide.visuals.riemann import Riemann
 from mathaide.visuals.sampling import SAMPLING, Sampling
 from mathaide.shapes import SOLID
 from mathaide.visuals.groups import FlatTogether, SolidTogether
 from mathaide.visuals.shapes import FlatShapes, SolidShapes
 from mathaide.visuals.spaces import Spaces, SpaceVectors
+from mathaide.visuals.surfaces import ParametricSurface, SpaceCurve, Surface
 from mathaide.visuals.tangent import Tangent
 from mathaide.visuals.taylor import Taylor
 from mathaide.visuals.vectors import Vectors
 
 VISUALS = {v.kind: v for v in (Plot, Taylor, Tangent, Riemann, Fourier, Limit, Vectors, Matrices, FlatShapes,
-                              Data, Scatter, Distribution, Sampling, Test, Bayes)}
+                              Data, Scatter, Distribution, Sampling, Test, Bayes,
+                              Several, Pieces, Curve, Polar, Implicit, Contour, Surface, SpaceCurve, Field, Slopes, ComplexMap, NumberLine, Venn, Fractal)}
 
 
 def visual_for(kind: str, params: dict):
@@ -27,6 +33,10 @@ def visual_for(kind: str, params: dict):
     if kind == "vector":
         flat = params.get("size", 2) == 2 and all(len(v) == 2 for v in params.get("vectors", []))
         return Vectors if flat else SpaceVectors
+    if kind == "surface":
+        return ParametricSurface if "sheet" in params else Surface
+    if kind == "field":
+        return SpaceField if len(params.get("field", ())) == 3 else Field
     if kind == "data":
         return CHARTS[params.get("chart", "bars")]
     if kind == "sampling":

@@ -19,6 +19,7 @@ from sympy.parsing.sympy_parser import (
 
 from mathaide.analysis import x
 from mathaide.examples import LARGEST, as_rows, describe, grow, matrix_examples
+from mathaide.graphs import GraphError, read_graph
 from mathaide.groups import read_group
 from mathaide.shapes import ShapeError, read_shape
 from mathaide.stats import StatsError, read_stats
@@ -48,7 +49,7 @@ KINDS = [
     ("limit", r"\b(limits?|approach(es|ing)?)\b"),
     ("taylor", r"\b(taylor|maclaurin|power series)\b"),
     ("riemann", r"\b(riemann|integrals?|integrat\w+|areas?)\b"),
-    ("tangent", r"\b(tangents?|secants?|derivatives?|differentiat\w+|slopes?)\b"),
+    ("tangent", r"\b(tangents?|secants?|derivatives?|differentiat\w+|slopes?|gradients?)\b"),
     ("plot", r"\b(plot|graph|draw)\b"),
 ]
 # Used only when nothing above matched and nothing specific was asked for.
@@ -61,8 +62,8 @@ HINTS = [
 ]
 FRESH = r"\b(another|different|examples?|new|random|else)\b"
 CONTEXT = r"\b(the|this|that|its|it|same|now|again)\b"
-HELP = ("I can show Taylor and Fourier series, limits, derivatives, integrals, vectors, matrices, graphs, shapes and statistics. "
-        "Try: show me a limit")
+HELP = ("I can show Taylor and Fourier series, limits, derivatives, integrals, vectors, matrices, shapes, statistics, and graphs: curves, equations, polar, surfaces, contour maps, vector fields, the complex plane, number lines, Venn diagrams and fractals. "
+        "I can also highlight parts, add points and boundaries, and focus on an interval. Try: show me a limit")
 
 NUM = r"(-?\s*(?:(?:\d+\.?\d*|\.\d+)\s*(?:pi|e\b)?|pi|e\b)(?:\s*/\s*\d+)?)"
 INFINITY = r"[-+]?\s*(?:infinity|inf|∞)"
@@ -144,6 +145,13 @@ def parse(text: str) -> Request:
         s = re.sub(pattern, new, s)
 
     p = req.params
+    try:
+        graph = read_graph(s, _expression, _find_function)
+    except GraphError as error:
+        raise RequestError(str(error)) from error
+    if graph is not None:
+        req.kind, req.params = graph
+        return req
     try:
         found = read_stats(s, _find_function)
     except StatsError as error:
@@ -464,7 +472,7 @@ FILLER = (
     r"a|an|the|of|for|to|on|in|with|and|its|it|is|are|do|does|not|no|or|be|this|that|these|some|any|"
     r"functions?|curves?|waves?|lines?|series|sums?|expansions?|polynomials?|points?|graphs?|plots?|"
     r"approximat\w+|taylor|maclaurin|power|riemann|fourier|integrals?|integrat\w+|areas?|under|between|"
-    r"tangents?|secants?|derivatives?|differentiat\w+|slopes?|limits?|approach\w*|epsilon|delta|"
+    r"tangents?|secants?|derivatives?|differentiat\w+|slopes?|gradients?|limits?|approach\w*|epsilon|delta|"
     r"y|f|instead|try|change|set|move|use|using|find|what|how|why|when|about|at|from|as|"
     r"examples?|another|different|new|random|else|more|again|1|same|but|go|over|then|also|just|"
     r"look|looks|work|works|mean|means|meaning|idea|concept|definition|explain|visuali[sz]\w+|animat\w+|"
@@ -512,35 +520,40 @@ def _find_function(s: str, relaxed: bool) -> sp.Expr | None:
     return _expression(s)
 
 
-def _expression(s: str) -> sp.Expr:
+def _expression(s: str, letters: dict | None = None) -> sp.Expr:
+    """An expression in x, or in whichever `letters` are given."""
+    names = NAMES if letters is None else {**FUNCTIONS, "e": sp.E, "pi": sp.pi, **letters}
     # Only known names and arithmetic reach the parser, which evaluates its input.
     for name in re.findall(r"[a-z_]+", s):
-        if name not in NAMES and not _splits(name):
+        if name not in names and not _splits(name, names):
             raise NotUnderstood(f"I don't know “{name}”.")
     if re.search(r"[^a-z0-9.+\-*/^() ]", s):
         raise RequestError("I couldn't read that as a function of x.")
-    s = re.sub(r"[a-z]+", lambda m: m[0] if m[0] in NAMES else " ".join(_splits(m[0])), s)
+    s = re.sub(r"[a-z]+", lambda m: m[0] if m[0] in names else " ".join(_splits(m[0], names)), s)
+    # "sin x cos x" is a product, not the sine of (x cos x)
+    single = "|".join(sorted((n for n in names if n not in FUNCTIONS), key=len, reverse=True))
+    s = re.sub(rf"\b({'|'.join(FUNCTIONS)}) ?((?:\^ ?\d+ ?)?)((?:\d+\.?\d* ?\*? ?)?(?:{single})(?: ?\^ ?\d+)?) ?\*? ?(?=(?:{'|'.join(FUNCTIONS)})\b)", r"\1\2(\3)*", s)
     s = s.replace("^", "**")
     try:
         expr = parse_expr(
-            s, local_dict=dict(NAMES),
+            s, local_dict=dict(names),
             transformations=standard_transformations + (convert_xor, implicit_multiplication_application),
         )
         expr = sp.sympify(expr)
     except Exception as exc:
         raise RequestError("I couldn't read that as a function of x.") from exc
-    if not isinstance(expr, sp.Expr) or expr.has(sp.zoo, sp.nan, sp.oo) or expr.free_symbols - {x}:
+    if not isinstance(expr, sp.Expr) or expr.has(sp.zoo, sp.nan, sp.oo) or expr.free_symbols - (set(names.values()) if letters is not None else {x}):
         raise RequestError("I couldn't read that as a function of x.")
     return expr
 
 
-def _splits(name: str) -> list[str] | None:
+def _splits(name: str, names: dict = NAMES) -> list[str] | None:
     """Split run-together names: 'sinx' -> sin x, 'xe' -> x e."""
     if not name:
         return []
     for size in range(len(name), 0, -1):
-        if name[:size] in NAMES:
-            rest = _splits(name[size:])
+        if name[:size] in names:
+            rest = _splits(name[size:], names)
             if rest is not None:
                 return [name[:size], *rest]
     return None

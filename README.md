@@ -7,7 +7,7 @@ Ask out loud, or type in the debug text box.
 ## Run
 
 ```sh
-playground/13-every-system                                      # latest milestone, ready to try
+playground/15-markup                                             # latest milestone, ready to try
 .venv/bin/python -m mathaide                                    # listen and show
 .venv/bin/python -m mathaide --debug                            # also type requests in the window
 .venv/bin/python -m mathaide "taylor series of sin x, degree 7" # start with a visual
@@ -19,9 +19,13 @@ The window opens on the monitor chosen in `settings.toml`, which has a setting f
 
 ## Voice
 
-Speak, then pause: about 0.7 s after you stop, it acts. The top right corner shows what it heard. Sentences that explain rather than ask
-("the derivative is the slope of this line") are ignored. **F2**, or saying "stop listening", mutes it and closes the microphone; F2 opens it
-again. If it reacts too often while you teach, set `wake_word` in `settings.toml`. Sound never leaves this computer and isn't saved.
+Say **"Numero"** and then what you want: "Numero, show me a Taylor series". Anything said without it is ignored, so you can explain what's on
+screen freely. Every request needs it, "Numero, undo" and "Numero, stop listening" too. You can also say just "Numero", wait for "yes?" in the
+top right corner, and ask within 8 seconds. About 0.7 s after you stop talking, it acts, and the corner shows what it heard.
+
+**F2** (Command+L on a Mac), or "Numero, stop listening", mutes it and closes the microphone; the same key opens it again. To use another word, change `codeword` in
+`settings.toml`; `""` turns it off, and then it acts on anything that sounds like a request. Typed requests don't need it. Sound never leaves this
+computer and isn't saved.
 
 Silero VAD finds the speech and faster-whisper (`small.en`) writes it down. The `[voice]` part of `settings.toml` chooses both:
 
@@ -52,6 +56,20 @@ Misheard maths words ("Taurus" for torus) are put right in `mathaide/voice/spoke
 | Matrices up to 3x3, in manim's 3D space | `a 3x3 matrix`, `a 2x3 matrix`, `rotate 90 degrees about the x axis`, `eigenvectors of a 3x3 matrix` | drag the background to turn, scroll to zoom, the columns, the vector |
 | Matrices (2x2) | `a 2x2 matrix`, `a singular matrix`, `matrix [[2,1],[1,2]]`, `inverse of [[1,2],[3,4]]`, `rotate 45 degrees`, `eigenvectors of [[2,1],[1,2]]`, `multiply matrices [[1,1],[0,1]] and [[0,-1],[1,0]]` | the columns, the vector, how far it's applied |
 | Graph | `plot e^(-x^2)` | |
+| Several graphs together | `plot sin x and cos x`, then `add x/2`; `area between x^2 and x + 2` | curves, crossings or the area between two |
+| Piecewise function | `x^2 if x < 0, x + 1 otherwise`, `piecewise function` | |
+| Parametric curve | `x = cos 3t, y = sin 2t`, `cycloid`, `heart curve` | the moving point, pause, velocity |
+| Polar graph | `r = 1 + cos theta`, `cardioid`, `rose with 8 petals`, `spiral` | the angle, pause, velocity |
+| Equation in x and y | `x^2 + y^2 = 9`, `elliptic curve`, `y > x^2 and y < 4` | the right-hand side |
+| Surface | `z = x^2 - y^2`, `ripples`, `mobius strip`, `klein bottle` | a level curve or tangent plane, drag to turn |
+| Contour map | `contour map of sin x + cos y`, or `show the contour map` of a surface | the point and its gradient |
+| Curve in space | `helix`, `trefoil knot`, `(cos t, sin t, t/4)` | the moving point, velocity, drag to turn |
+| Vector field | `vector field (-y, x)`, `gradient field of x^2 + y^2`, `stream lines of (y, -sin x)`, `3d vector field` | arrows, flow or both; the path through a point |
+| Slope field | `slope field dy/dx = x - y` | the point the solution goes through |
+| Complex numbers | `f(z) = z^2`, `complex number 3 + 2i`, `5th roots of unity` | how far the function is applied, the point |
+| Number line | `x < -1 or x >= 3`, `abs(x) < 3`, `number line with points at 1, 2 and 5` | the points |
+| Venn diagram | `venn diagram of cats, dogs and birds`, `a union b`, then `shade only a` | click a part to colour it |
+| Fractals | `mandelbrot set`, `julia set`, `newton's fractal` | the point c or the roots, steps, scroll to zoom |
 | Flat shapes | `a triangle`, `3-4-5 triangle`, `circle with radius 5`, `a 3 by 4 rectangle`, `hexagon`, `trapezoid` | the corners, sizes, turning and moving it |
 | Solids | `cube`, `sphere of radius 3`, `cylinder`, `cone`, `square pyramid`, `hexagonal prism`, `torus`, `a 3d shape` | sizes, drag the background to turn |
 | Bar, line and pie charts | `bar graph`, `bar graph of apples 5, oranges 3 and bananas 7`, `show it as a pie chart` | the tops of the bars, `make the third bar 12`, `add 4 pears`, `sort them` |
@@ -88,6 +106,24 @@ and asking again (or `another one`) moves to the next. Each visual lists its own
 
 Follow-ups change what's on screen: `degree 9`, `centre at 1`, `from -3 to 3`, `now show the tangent line`.
 
+## Marking what's on screen
+
+| To | Say |
+|---|---|
+| Highlight a part | `highlight the circle's circumference`, `highlight the hypotenuse in green`, `highlight the tallest bar`, `highlight the curve between 1 and 2`, `highlight where it's increasing` |
+| Add points | `add points at x = 2 and x = 4`, `add a point at (1, 3)`, `mark the maximum`, `mark the roots`, `add a point where y = 4` |
+| Add boundaries | `add boundaries at x = 2 and x = 4`, `draw a horizontal line at y = 2` |
+| Focus on a stretch | `focus only between the points x = 2 and x = 4 under the function x^2`, then `show the whole graph` |
+| Change them | `move the left boundary to 1`, `make the highlight blue`, `remove the point at x = 2`, `remove the highlights`, `undo` |
+
+Highlights follow the shape as it changes. Points and boundaries can be dragged; they work on flat graphs, not in 3D. "Highlight the volume" of
+a circle, or anything else that isn't there, gets a list of what is.
+
+The **marker** and **eraser** are at the top of the window: pick one and draw with the mouse. F3 or Ctrl+D is the marker, F4 or Ctrl+E the eraser,
+Esc puts them away, and Ctrl+Z undoes. On a Mac, use Command instead of Ctrl; it keeps the F keys for itself unless you hold fn. You can also say `marker`, `use the blue marker`, `eraser`, `clear the drawings` or `put the marker away`. What
+you draw on a flat graph moves and zooms with it; beside the graph, or on a 3D view, it stays where it is on the screen. The eraser only rubs out
+the marker. Each visual keeps its own drawings while it's open; nothing is saved to disk.
+
 Drag red dots and sliders, drag the background to pan, scroll to zoom, hover for values.
 Up/Down recalls requests, Esc clears the text box, Ctrl+Q quits.
 
@@ -102,6 +138,8 @@ project's `.venv`, so they only run from `playground/`. On Windows, run the `.cm
 - `request.py`: plain English -> structured request
 - `stage.py`: the one long-lived manim scene. `Stage.submit("...")` is the entry point for any input, from any thread
 - `visuals/`: one file per visual; see `visuals/base.py` for how to add one
+- `marks.py`: highlights, points, boundaries and focus; `targets.py`: which parts of each visual have names; `ink.py`: the marker, eraser and toolbar
+- `graphs.py`: reads requests for the graphs that aren't one function of x, and names the famous ones
 - `pieces.py`: shared building blocks (plane, curves, text, sliders); `style.py`: shared colours and layout
 - `analysis.py`: Taylor coefficients, convergence, formula writing
 

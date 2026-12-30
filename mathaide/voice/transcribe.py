@@ -20,12 +20,17 @@ from mathaide.voice.audio import RATE
 
 # Words worth expecting, for models that can be given a hint.
 HINT = ("Taylor series of sine x, Fourier series, Riemann sum, secant line, eigenvectors of a 3x3 matrix, "
-        "double j-hat, add a square, two circles, a torus, bar graph, standard deviation, binomial.")
+        "double j-hat, add a square, two circles, a torus, bar graph, standard deviation, binomial, "
+        "cardioid, Lissajous curve, trefoil knot, a helix, Mobius strip, Julia set, slope field, tangent plane, A union B.")
 
 
 class Transcriber(Protocol):
     def transcribe(self, audio: np.ndarray) -> str:
-        """The words in 16 kHz mono float32 sound, or "" if there are none."""
+        """The words in 16 kHz mono float32 sound, or "" if there are none.
+
+        It may also have `expect(codeword)`, called once, if knowing the
+        codeword helps it to spell it.
+        """
 
 
 class FasterWhisper:
@@ -50,6 +55,10 @@ class FasterWhisper:
         self.window = window
         self.options = dict(beam_size=beam_size, initial_prompt=hint or None, language="en",
                             temperature=0.0, condition_on_previous_text=False, without_timestamps=True)
+
+    def expect(self, codeword):
+        """With the codeword in the hint, Whisper gets it right twice as often."""
+        self.options["initial_prompt"] = f"{codeword}, {self.options['initial_prompt'] or 'show me a circle.'}"
 
     def transcribe(self, audio):
         seconds = len(audio) / RATE

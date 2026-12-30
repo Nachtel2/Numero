@@ -10,8 +10,8 @@ try:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         from manimlib import (  # noqa: F401
-            Circle, Cone, Cube, Cylinder, Disk3D, Ellipse, Mobject, Polygon, Scene, SGroup, Sphere, Square3D, ThreeDAxes,
-            Torus, VMobject,
+            Circle, Cone, Cube, Cylinder, Difference, Disk3D, Ellipse, Intersection, Mobject, Polygon, Scene, SGroup, Sphere, Square3D, ThreeDAxes,
+            Surface, Torus, Union, VectorField, VMobject,
         )
         from manimlib.constants import FRAME_SHAPE  # noqa: F401
         from manimlib.camera.camera_frame import CameraFrame  # noqa: F401

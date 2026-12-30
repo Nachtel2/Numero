@@ -273,7 +273,7 @@ def apply_knobs(text: str, visual) -> list[str] | None:
         flips = [(m, run) for pattern, run in visual.switches() if (m := re.search(pattern, clause))]
         if flips and not re.search(N, clause):
             m, run = flips[0]
-            if _unknown(f"{clause[:m.start()]} {clause[m.end():]}"):
+            if _unknown(re.sub(r"\b(?:show|display|draw|see|find)\b(?! (?:me )?an? )", " ", f"{clause[:m.start()]} {clause[m.end():]}")):
                 return None
             steps.append((run, None, None))
             continue

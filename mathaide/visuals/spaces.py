@@ -169,7 +169,7 @@ class InSpace:
         spot = view.to_screen(tip)
         out = spot - view.to_screen(ORIGIN)
         spot = spot + 0.22 * out / max(np.hypot(*out), 1e-9) + [0, -0.08]
-        return [text(f"${latex}$", spot, size, "left" if out[0] >= 0 else "right")] if view.contains(spot) else []
+        return [text(f"${latex}$", spot, size, "left" if out[0] >= 0 else "right")] if view.contains(spot) and view.contains(spot + [0, 0.2]) else []
 
 
 class Spaces(InSpace, MatrixVisual):

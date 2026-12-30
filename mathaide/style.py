@@ -14,6 +14,9 @@ GOOD = "#83C167"      # regions where something holds
 
 PALETTE = (MAIN, ACCENT, THIRD, GOOD, HANDLE, "#F4A9C0", "#5CD0B3", "#C98A4B", "#9CDCEB", "#A8A29A")  # parts of a whole
 
+MARK = "#FF5CA8"      # what a request highlights or adds
+COLOURS = {"red": "#FF4D4D", "orange": "#FF9F45", "yellow": ACCENT, "green": GOOD, "blue": MAIN, "purple": THIRD, "pink": MARK, "white": INK}
+
 # Screen regions in manim units (the frame is 14.22 x 8): left, right, bottom, top
 PLOT = (-6.9, 3.35, -3.05, 2.45)
 SIDE = (3.75, 6.85, -3.05, 2.45)

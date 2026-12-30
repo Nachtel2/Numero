@@ -224,7 +224,7 @@ ABOUT = [
 _CHOICES = r"\b(?:distances?|squares?|band)\b"
 
 
-MISSING = [(r"\bstem[- ](?:and|&|n)[- ]leaf\b", "I can't draw stem-and-leaf plots. A histogram or dot plot shows the same thing."), (r"\bvenn\b", "I can't draw Venn diagrams yet."),
+MISSING = [(r"\bstem[- ](?:and|&|n)[- ]leaf\b", "I can't draw stem-and-leaf plots. A histogram or dot plot shows the same thing."),
            (r"\brandom walks?\b", "I can't draw random walks yet. Try the law of large numbers."), (r"\b(?:permutations?|combinations of|factorials?)\b", "I can't show counting yet. Try a binomial distribution.")]
 
 

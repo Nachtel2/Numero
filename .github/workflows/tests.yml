@@ -51,6 +51,8 @@ jobs:
           if [ "$RUNNER_OS" = Windows ]; then RUN='cmd //c playground\\ci.cmd'; else RUN=playground/ci; fi
           eval "${SCREEN:-}" $RUN --no-voice --snapshot ci.png '"standard deviation between x^n points"' < /dev/null 2>&1 | tee build.txt
           test -s ci.png
+          eval "${SCREEN:-}" $RUN --no-voice --snapshot fractal.png '"mandelbrot set"' < /dev/null 2>&1 | tee -a build.txt
+          test -s fractal.png
       - name: Say what happened where anyone can read it
         if: always()
         run: |

@@ -38,6 +38,7 @@ class Visual:
         self.reveal = 0.0
         self.clock = 0.0
         self.dirty = True
+        self.drawings = 0  # how often it has been drawn, so what's marked on it can follow
         self.under, self.over = [], []
         self.solids: list = []  # pieces in 3D space rather than flat on the screen
 
@@ -111,6 +112,7 @@ class Visual:
         self.clock += dt
         if any(moving) or self.dirty or self.animated:
             self.dirty = False
+            self.drawings += 1
             self.redraw()
             self._write()
 
@@ -120,7 +122,7 @@ class Visual:
         if self._written == (main, built, lines):  # typesetting is the slowest part
             return
         self._written = (main, built, lines)
-        self.heading.draw(text(self.title, (style.PLOT[0], style.TITLE_Y), 0.32))
+        self.heading.draw(text(self.title, (style.PLOT[0], style.TITLE_Y), 0.32, max_width=4.5))
         after_main = self._formula(self.formula_main, main, style.PLOT[0], 4.6)
         left = after_main + 0.55 if main else after_main
         self._formula(self.formula_built, built, left, style.SIDE[1] - left)
@@ -144,6 +146,9 @@ SETTABLE = {
     "pairs": "points", "r": "a correlation", "fit": "a line of best fit", "name": "a distribution", "settings": "settings", "part": "a part to shade",
     "cumulative": "a running total", "compare": "a normal curve", "total": "a total", "about": "an experiment", "dice": "dice", "trials": "trials", "what": "a population", "p": "a probability", "level": "a confidence level",
     "z": "a test statistic", "alpha": "a significance level", "tails": "tails", "effect": "an effect", "prior": "a prior", "caught": "a true positive rate", "alarm": "a false positive rate",
+    "functions": "functions", "show": "a part to show", "path": "a path", "radius": "a radius", "relations": "an equation", "height": "a height", "sheet": "a surface", "field": "a field", "gradient": "a gradient",
+    "slope": "a slope", "start": "a starting point", "map": "a complex function", "numbers": "complex numbers", "inequality": "an inequality", "points": "points", "sets": "sets", "region": "a region", "fractal": "a fractal",
+    "span": "a range", "more": "functions", "circle": "a circle", "roots": "roots", "c": "a constant", "ranges": "a range",
     "group": "several shapes", "inside": "several shapes", "sizes": "sizes",
 }
 

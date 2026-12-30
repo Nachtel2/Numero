@@ -9,7 +9,7 @@ enabled = true
 microphone = ""                 # part of a name from `python -m sounddevice`; "" is the system's choice
 detector = "silero"             # finds speech; see mathaide/voice/detect.py
 transcriber = "faster-whisper"  # writes it down; see mathaide/voice/transcribe.py for trying others
-wake_word = ""                  # if set, e.g. "computer", only what follows that word is a request
+codeword = "Numero"             # only what follows this word is a request; "" acts on anything that sounds like one
 
 [voice.pauses]                  # in seconds
 pause = 0.25                    # start working out the words after this much quiet...

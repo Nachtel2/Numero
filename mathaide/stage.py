@@ -15,8 +15,12 @@ from mathaide.request import NotUnderstood, Request, RequestError, parse
 from mathaide.groups import read_joining
 from mathaide.shapes import IN_SPACE, ON_PAPER, ShapeError
 from mathaide.edits import apply_edits
+from mathaide.analysis import x
+from mathaide.graphs import MOST_CURVES, y
+from mathaide.ink import Ink, Toolbar, read_tool
 from mathaide.knobs import apply_knobs
-from mathaide.system import monitor_scale, pick_monitor, window_size
+from mathaide.marks import Editor, Marks, read, split
+from mathaide.system import SYSTEM, monitor_scale, pick_monitor, window_size
 from mathaide.examples import matrix_examples
 from mathaide.visuals import VISUALS, examples_for, visual_for
 
@@ -26,9 +30,10 @@ OTHER_SIZES = {(2, 2): (3, 3), (3, 3): (2, 3), (2, 3): (3, 2)}
 HINT = "debug: type a request, e.g.  show me a taylor series"
 
 KEY_BACKSPACE, KEY_ENTER, KEY_ESCAPE = 0xFF08, 0xFF0D, 0xFF1B
-KEY_KEYPAD_ENTER, KEY_F2 = 0xFF8D, 0xFFBF
+KEY_KEYPAD_ENTER, KEY_F2, KEY_F3, KEY_F4 = 0xFF8D, 0xFFBF, 0xFFC0, 0xFFC1
 KEY_UP, KEY_DOWN = 0xFF52, 0xFF54
 MOD_CTRL = 2 | 64  # or Command, on a Mac
+LISTEN_KEY = "Command+L" if SYSTEM == "macos" else "F2"
 
 UNDO = r"\W*(?:please )?(?:undo|go back|take that back|never ?mind)(?: that| it| please)*\W*"
 
@@ -81,6 +86,26 @@ class StageWindow(Window):
             self.scene.on_text(typed)
 
 
+class Blank:
+    """What marks are kept on before there is a visual."""
+
+    def __init__(self):
+        self.ink, self.past = Ink(), []
+
+
+class Before:
+    """How the marks were, in a visual's history of what "undo" goes back to."""
+
+    def __init__(self, visual):
+        self.ink = visual.ink.lines
+        self.marks = visual.markup.snapshot() if hasattr(visual, "markup") else None
+
+    def put_back(self, visual):
+        visual.ink.lines, visual.ink.changed = self.ink, True
+        if self.marks:
+            visual.markup.restore(self.marks)
+
+
 class Stage(Scene):
     default_camera_config = dict(background_color=style.BACKGROUND)
     listener = None  # what F2 mutes
@@ -111,7 +136,13 @@ class Stage(Scene):
             piece.set_z_index(1000 + depth)
             piece.fix_in_frame()
         self.add(*self.prompt)
+        self.blank, self.rubbed = Blank(), None
+        self.overlay: list = []  # the marks' pieces that are on the scene
+        self.tools = Toolbar()
+        if self.window:  # a saved picture has no use for them
+            self.add(*self.tools.mobjects)
         self.draw_prompt()
+        self.sync()
 
     # -- Requests ------------------------------------------------------------
 
@@ -138,7 +169,90 @@ class Stage(Scene):
             self.message = "Something went wrong drawing that; details are in the terminal."
         self.draw_prompt()
 
+    # -- Marks and ink --
+
+    @property
+    def board(self):
+        """Whatever is being marked: the visual, or the empty stage."""
+        return self.visual or self.blank
+
+    def sync(self):
+        """Put the pieces that marks need on the scene, and take away the rest."""
+        marks = self.visual.markup.mobjects if self.visual else []
+        wanted = [*marks, *(self.board.ink.mobjects if self.board.ink.lines or self.board.ink.drawing else [])]
+        now, then = set(map(id, wanted)), set(map(id, self.overlay))
+        if now != then:
+            self.remove(*(m for m in self.overlay if id(m) not in now))
+            self.add(*(m for m in wanted if id(m) not in then))
+        self.overlay = wanted
+
+    def remember(self):
+        """Let "undo" take back what's about to be marked."""
+        self.board.past = [*getattr(self.board, "past", [])[-49:], Before(self.board)]
+
+    def undo_mark(self, request) -> bool:
+        past = getattr(self.board, "past", None)
+        if not past or not isinstance(past[-1], Before) or not re.fullmatch(UNDO, request.lower()):
+            return False
+        past.pop().put_back(self.board)
+        self.sync()
+        self.report(request, ["undone"])
+        return True
+
+    def use_tool(self, tool: str, colour: str | None = None):
+        if tool == "clear":
+            if self.board.ink.lines:
+                self.remember()
+                self.board.ink.lines, self.board.ink.changed = [], True
+                self.sync()
+        elif tool in style.COLOURS:
+            self.tools.choose("marker", tool)
+        else:
+            self.tools.choose(tool, colour)
+
+    def mark(self, request: str) -> bool:
+        """Highlight, point at or fence off part of a visual, if that's what was asked."""
+        if hasattr(self.visual, "said_first"):  # it has its own names for its parts
+            before = self.visual.snapshot()
+            if (note := self.visual.said_first(request)) is not None:
+                self.visual.past = [*self.visual.past[-49:], before]
+                self.visual.dirty = True
+                self.report(request, [note])
+                return True
+        change = read(self.visual.reword(request) if hasattr(self.visual, "reword") else request)
+        if change is None:
+            return False
+        if change.function is not None and not (self.visual and self.visual.uses_function and self.visual.f.expr.equals(change.function)):
+            self.show_visual(visual_for("plot", {})({"function": change.function}))
+            self.chosen = True
+        if self.visual is None:
+            if change.which == "maybe" or change.kind in ("remove", "recolour", "move"):
+                return False
+            raise RequestError("There's nothing to mark yet. Try: plot x^2")
+        before = Before(self.visual)
+        notes = Editor(self.visual, self.visual.markup, change).run()
+        if notes is None:
+            return False
+        self.visual.past = [*getattr(self.visual, "past", [])[-49:], before]
+        self.sync()
+        self.report(request, notes)
+        return True
+
     def apply(self, request: str):
+        if self.undo_mark(request):
+            return
+        if tool := read_tool(request):
+            wiped = tool[0] == "clear" and not self.board.ink.lines
+            self.use_tool(*tool)
+            if not wiped or re.search(r"draw|ink|board|screen|marker|pen", request.lower()):
+                self.report(request, [tool[0]])
+                return
+        if parts := split(request):
+            for part in parts:
+                self.apply(part)
+            return
+        if self.mark(request):
+            return
         if re.fullmatch(UNDO, request.lower()) and self.earlier and not getattr(self.visual, "past", None):
             self.show_visual(self.earlier.pop(), again=True)  # nothing left to undo here, so step back
             self.report(request, ["back to what was there before"])
@@ -160,6 +274,15 @@ class Stage(Scene):
             print(f"{request!r} -> {wanted.kind or 'about current'} {wanted.params or '(use an example)'}", flush=True)
         params, current = dict(wanted.params), self.visual
         kind = self.choose_kind(wanted)
+        if params.pop("of", None):  # "the gradient field" of the surface or contour map on screen
+            params["gradient"] = getattr(current, "asked", {}).get("height", x * y / 2)
+        if "more" in params:  # "add cos x" to the function on screen
+            shown = [f.expr for f in current.all] if kind == "several" and current is not None and current.kind == "several" else [current.f.expr] if current is not None and current.uses_function else []
+            params = {"functions": [*shown, *params["more"]]}
+            if len(params["functions"]) > MOST_CURVES:
+                raise RequestError(f"I can plot up to {MOST_CURVES} functions together.")
+            if len(params["functions"]) == 1:
+                kind, params = "plot", {"function": params["functions"][0]}
         same = current is not None and kind == current.kind
         size = params.pop("size", None)
         if size == "other":
@@ -235,9 +358,16 @@ class Stage(Scene):
             if same and "wave" in params:
                 params = current.carry_over() | params
             self.show_visual(visual(params))
-            self.chosen = "function" in params
+            self.chosen = bool({"function", "functions", "height", "gradient"} & set(params))
             return
 
+        # The same f(x, y) as a surface, a contour map or a gradient field.
+        two = getattr(current, "asked", {})
+        two = two.get("height", two.get("gradient"))
+        if two is not None and kind in ("surface", "contour", "field") and not wanted.fresh and (self.chosen or wanted.context) and kind != current.kind:
+            self.show_visual(visual_for(kind, {})({"gradient" if kind == "field" else "height": two} | {k: v for k, v in params.items() if k != "gradient"}))
+            self.chosen = True
+            return
         # A new topic with nothing named: keep a function they chose, if it works there.
         both = current is not None and current.uses_function and visual.uses_function
         if both and not wanted.fresh and (self.chosen or wanted.context):
@@ -259,7 +389,9 @@ class Stage(Scene):
         return params and Request("shape", params)
 
     def other_dimension(self, text: str):
-        """ "Make it 3D" and "make it flat", for a shape."""
+        """ "Make it 3D" and "make it flat", for a shape or a function of x and y."""
+        if "height" in getattr(self.visual, "asked", {}) and (m := re.fullmatch(r"\W*(?:now |please |can you |show |make |turn |see |do )*(?:it|that|this)?(?: in| into| as)?(?: a)? ?(3-?d|2-?d|flat|solid)\W*", text.lower())):
+            return Request("contour" if m[1][0] in "2f" else "surface", {"height": self.visual.asked["height"]})
         if self.visual is None or self.visual.kind != "shape" or \
                 not (m := re.fullmatch(r"\W*(?:now |please |can you |show |make |turn |do )*(?:it|that|this)?(?: in| into)?(?: a)? ?(3-?d|2-?d|flat|solid|three dimensional)(?: shape| version)?\W*", text.lower())):
             return None
@@ -330,6 +462,8 @@ class Stage(Scene):
             return "matrix"
         if "vectors" in params and not (current and current.kind in ("vector", "matrix")):
             return "vector"
+        if current and "function" in params and current.kind in ("several", "piecewise"):
+            return "plot"
         if current and not ("function" in params and not current.uses_function):
             return current.kind
         return "taylor" if wanted.fresh and not params else "plot"
@@ -339,6 +473,8 @@ class Stage(Scene):
             self.remove(*self.visual.mobjects)
             if not again:
                 self.earlier = [*self.earlier[-9:], self.visual]
+        if not hasattr(visual, "markup"):
+            visual.markup, visual.ink = Marks(visual), Ink(visual.plane)
         self.visual, self.dragging = visual, None
         visual.first_view = visual.plane.remember()
         if hasattr(visual, "snapshot") and not again:
@@ -351,6 +487,7 @@ class Stage(Scene):
             if not any(piece is solid for solid in visual.solids):
                 piece.fix_in_frame()
         self.add(*visual.mobjects)
+        self.sync()
         self.aim_camera()
 
     def aim_camera(self):
@@ -374,6 +511,8 @@ class Stage(Scene):
         if self.visual:
             self.visual.step(dt)
             self.aim_camera()
+            self.visual.markup.step(dt)
+        self.board.ink.step()
         if self.voice != self.voice_shown:
             self.draw_voice()
         before, self.clock = self.clock, self.clock + dt
@@ -385,10 +524,14 @@ class Stage(Scene):
         self.voice_shown = state, words = self.voice
         right, y = style.SIDE[1], style.TITLE_Y
         says = {"starting": "getting ready to listen", "hearing": "listening", "thinking": "one moment",
-                "muted": "muted (F2 to listen)", "broken": words}.get(state) or (f"“{words}”" if words else "listening")
-        line = text(says.replace("$", ""), (right, y), 0.2, align="right", max_width=5.6)
+                "called": "yes?", "muted": f"muted ({LISTEN_KEY} to listen)", "broken": words}
+        codeword = getattr(self.listener, "codeword", "")
+        if codeword:  # most speech isn't for us, so only the dot follows it
+            says |= dict.fromkeys(("hearing", "thinking"))
+        says = says.get(state) or (f"“{words}”" if words else f"say “{codeword}”, then ask" if codeword else "listening")
+        line = text(says.replace("$", ""), (right, y), 0.2, align="right", max_width=5.2)
         self.voice_words.draw(line)
-        colour = {"hearing": style.GOOD, "thinking": style.ACCENT, "broken": style.HANDLE}.get(state, style.MUTED)
+        colour = {"hearing": style.GOOD, "called": style.GOOD, "thinking": style.ACCENT, "broken": style.HANDLE}.get(state, style.MUTED)
         self.voice_dot.set_fill(colour)
         self.voice_dot.draw(circle((line[:, 0].min() - 0.2, y + 0.07), 0.065))
 
@@ -413,13 +556,25 @@ class Stage(Scene):
     # -- Mouse (replaces manim's camera controls) ----------------------------
 
     def on_mouse_motion(self, point, d_point):
+        self.tools.follow(point)
         if self.visual:
             plane = self.visual.plane
             self.visual.hover = plane.to_maths(point)[0] if plane.contains(point) else None
             self.visual.dirty = True
 
     def on_mouse_press(self, point, button, mods):
+        if self.window and (tool := self.tools.hit(point)):
+            self.use_tool(tool)
+            return
+        controls = self.visual.controls if self.visual else []
+        if self.tools.tool != "pointer" and not (point[0] > style.SIDE[0] - 0.2 and any(c.grab(point) for c in controls)):
+            self.start_marking(point)
+            return
         if not self.visual:
+            return
+        self.dragging = self.visual.markup.grab(point)
+        if self.dragging:
+            self.remember()
             return
         self.dragging = self.visual.grab(point)
         if self.dragging is None:
@@ -431,7 +586,32 @@ class Stage(Scene):
             self.dragging = "plane"
         self.visual.dirty = True
 
+    def start_marking(self, point):
+        ink = self.board.ink
+        if self.tools.tool == "marker":
+            self.remember()
+            ink.begin(point, self.tools.colour)
+            self.sync()
+        else:
+            self.rubbed, self.rubbing = np.array(point), False
+            self.rub(point)
+
+    def rub(self, point):
+        ink = self.board.ink
+        if not self.rubbing and ink.touches(self.rubbed, point):  # one sweep is one thing to undo
+            self.remember()
+            self.rubbing = True
+        ink.rub(self.rubbed, point)
+        self.rubbed = np.array(point)
+
     def on_mouse_drag(self, point, d_point, buttons, modifiers):
+        self.tools.follow(point)
+        if self.board.ink.drawing is not None:
+            self.board.ink.extend(point)
+            return
+        if self.rubbed is not None:
+            self.rub(point)
+            return
         if self.dragging is None:
             return
         if self.dragging == "plane":
@@ -442,6 +622,8 @@ class Stage(Scene):
         self.visual.dirty = True
 
     def on_mouse_release(self, point, button, mods):
+        self.board.ink.finish()
+        self.rubbed = None
         if hasattr(self.dragging, "release"):
             self.dragging.release()
         self.dragging = None
@@ -461,8 +643,16 @@ class Stage(Scene):
     def on_key_press(self, symbol, modifiers):
         if symbol == ord("q") and modifiers & MOD_CTRL:
             self.quit_interaction = True
-        elif symbol == KEY_F2 and self.listener:
-            self.listener.toggle()
+        elif symbol == KEY_F2 or symbol == ord("l") and modifiers & MOD_CTRL:  # a Mac keeps the F keys for itself
+            if self.listener:
+                self.listener.toggle()
+        elif symbol in (KEY_F3, KEY_F4) or symbol in (ord("d"), ord("e")) and modifiers & MOD_CTRL:
+            tool = "marker" if symbol in (KEY_F3, ord("d")) else "eraser"
+            self.use_tool("pointer" if self.tools.tool == tool else tool)
+        elif symbol == KEY_ESCAPE and self.tools.tool != "pointer":
+            self.use_tool("pointer")
+        elif symbol == ord("z") and modifiers & MOD_CTRL:
+            self.submit("undo")
         elif not self.debug:
             return
         elif symbol in (KEY_ENTER, KEY_KEYPAD_ENTER):
