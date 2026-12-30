@@ -299,7 +299,7 @@ TABLE = {
                 ("pen", r"pen|tip|(?:red )?(?:dot|point)", "pen", 1)],
     "limit": [("limit", r"limit(?: line| value)?|target", "target", 0), ("epsilon band", r"epsilon(?: band| strip)?|horizontal band", "good_y", 1),
               ("delta band", r"delta(?: band| strip)?|vertical band", "good_x", 1), ("hole", r"hole|gap", "hole_rim", 0), ("moving points", r"(?:moving |red )?(?:dots|points)", "walkers", 1)],
-    "vector": [("vector u", r"(?:first |blue )(?:vector|arrow)|(?:vector |arrow )?u|vector|arrow", "arrows.0", 1), ("vector v", r"(?:second |yellow )(?:vector|arrow)|(?:vector |arrow )?v", "arrows.1", 1),
+    "vector": [("vector u", r"(?:first |blue )(?:vector|arrow)|(?:vector |arrow )?u|vector|arrow", "arrows.0", 1), ("vector v", r"(?:second |yellow )(?:vector|arrow)|(?:vector |arrow )?v", "arrows.1", 1), ("vector w", r"(?:third |purple )(?:vector|arrow)|(?:vector |arrow )?w", "arrows.2", 1), ("vector p", r"(?:fourth |pink )(?:vector|arrow)|(?:vector |arrow )?p", "arrows.3", 1),
                ("result", r"(?:green )?(?:sum|result(?:ant)?|projection|cross product|product|total|answer)(?: vector| arrow)?|green (?:vector|arrow)", "result", 1),
                ("area", r"area|parallelogram|(?:shaded )?region", "shape", 1), ("dashed lines", r"helpers?|components?|helper lines", "helpers", 0)],
     "matrix": [("i-hat", r"i[ -]?hat|(?:first |blue )(?:column|vector|arrow|basis vector)", "i_arrow", 1), ("j-hat", r"j[ -]?hat|(?:second |yellow )(?:column|vector|arrow|basis vector)", "j_arrow", 1),
@@ -325,7 +325,7 @@ TABLE = {
     "flips": [("line", r"line|path|share of heads|heads", "path", 0), ("expected value", r"expected value|true (?:value|chance)|goal(?: line)?|limit|yellow line", "goal_line", 0), ("other runs", r"other (?:runs|lines|paths)", "others", 0)],
     "means": [("sample means", r"(?:all )?(?:the )?(?:bars|sample means|means)", "bars", 1), ("bell curve", r"(?:bell|normal|purple) ?(?:curve|distribution)?|curve", "bell", 0), ("population", r"population|original|source", "source_area", 1), ("latest sample", r"(?:latest |last |one )?sample", "one", 1)],
     "several": [("first function", r"(?:first|blue) (?:curve|function|graph|line)|f", "curve", 0), ("second function", r"(?:second|yellow) (?:curve|function|graph|line)|g", "others.0", 0),
-                ("third function", r"(?:third|green) (?:curve|function|graph|line)|h", "others.1", 0), ("crossings", r"crossings?|intersections?|(?:intersection|crossing|red) (?:points?|dots?)|points of intersection|where they (?:cross|meet|intersect)", "spots", 1),
+                ("third function", r"(?:third|purple) (?:curve|function|graph|line)|h", "others.1", 0), ("fourth function", r"(?:fourth|green) (?:curve|function|graph|line)|p", "others.2", 0), ("fifth function", r"(?:fifth|red) (?:curve|function|graph|line)|q", "others.3", 0), ("sixth function", r"(?:sixth|pink) (?:curve|function|graph|line)|r", "others.4", 0), ("seventh function", r"(?:seventh|teal) (?:curve|function|graph|line)|u", "others.5", 0), ("eighth function", r"(?:eighth|brown) (?:curve|function|graph|line)|v", "others.6", 0), ("crossings", r"crossings?|intersections?|(?:intersection|crossing|red) (?:points?|dots?)|points of intersection|where they (?:cross|meet|intersect)", "spots", 1),
                 ("area", r"(?:shaded |green )?(?:area|region)(?: between.*)?", "shaded", 1)],
     "piecewise": [("ends", r"jumps?|gaps?|breaks?|holes?|open (?:circles?|dots?)|ends?", "rim full", 0)],
     "parametric": [("curve", r"(?:blue |whole |entire )?(?:curve|path|graph|line|heart|loop)", "whole", 0), ("point", r"(?:moving |red )?(?:point|dot)", "dot", 1), ("velocity", r"velocity(?: vector| arrow)?|arrow", "velocity", 1)],
@@ -347,7 +347,9 @@ def find_pieces(visual, path: str) -> list:
     for one in path.split():
         thing = visual
         for step in one.split("."):
-            if step.isdigit():
+            if isinstance(thing, dict):
+                thing = thing.get(step)
+            elif step.isdigit():
                 thing = thing[int(step)] if int(step) < len(thing) else None
             else:
                 thing = getattr(thing, step, None)
@@ -377,14 +379,16 @@ def space_targets(visual) -> list[Target]:
     top = visual.solids[-1]
     if visual.kind == "vector":
         tips = visual.tips
-        out = [Target(f"vector {n}", names[f"vector {n}"], flat(lambda t=t: t.value), True, top) for n, t in zip("uv", tips)]
+        out = [Target(f"vector {n}", names[f"vector {n}"], flat(lambda t=t: t.value), True, top) for n, t in zip("uvwp", tips)]
 
         def result():
+            if visual.many:
+                return visual.total()
             u, v = tips[0].value, tips[1].value if visual.pair else np.zeros(3)
             a, b = visual.scales[0].value, visual.scales[1].value
             mode = visual.mode.value if visual.pair else "combine"
             return np.cross(u, v) if mode == "cross" else u @ v / max(u @ u, 1e-12) * u if mode == "dot" else a * u + b * v
-        return out + ([Target("result", names["result"], flat(result), True, top)] if visual.pair else [])
+        return out + ([Target("result", names["result"], flat(result), True, top)] if visual.pair or visual.many else [])
 
     def column(j):
         def run():
@@ -458,7 +462,7 @@ def targets(visual) -> list[Target]:
     if visual.kind in ("vector", "matrix") and hasattr(visual.plane, "theta"):
         out = space_targets(visual)
     else:
-        for name, words, path, filled in TABLE.get(table_key(visual), []):
+        for name, words, path, filled in getattr(visual, "parts_called", None) or TABLE.get(table_key(visual), []):
             if found := find_pieces(visual, path):
                 out.append(piece(name, words, *found, filled=bool(filled)))
     if visual.uses_function and hasattr(visual, "curve"):

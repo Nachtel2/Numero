@@ -5,15 +5,19 @@ import numpy as np
 from mathaide import style
 from mathaide.analysis import number
 from mathaide.edits import Part
+from mathaide.growing import keep_all_but, numbers_in, read_change, room_for
 from mathaide.pieces import Choice, EasedPoint, Fill, Slider, Stroke, text
 from mathaide.request import RequestError
 from mathaide.visuals.base import Editable, TipHandle, Visual
 
 ORIGIN = np.zeros(2)
+LETTERS, SCALES = "uvwp", "abcd"
+COLOURS = (style.MAIN, style.ACCENT, style.THIRD, "#F4A9C0")
+MOST = len(LETTERS)
 
 
 class Vectors(Editable, Visual):
-    """One or two draggable vectors: combining them, or their dot product."""
+    """One to four draggable vectors: combining them, or the dot product of two."""
     kind = "vector"
     title = "Vectors"
     subjects = {"vectors"}
@@ -30,22 +34,61 @@ class Vectors(Editable, Visual):
         self.check(given)
         if len(given) == 1 and params.get("operation"):
             given = [*given, self.partner]
+        if len(given) > 2 and params.get("operation", "combine") != "combine":
+            given = given[:2]  # products are of two
         self.tips = [EasedPoint(v) for v in given]
         self.eased = list(self.tips)
-        self.pair = len(self.tips) == 2
+        self.pair, self.many = len(self.tips) == 2, len(self.tips) > 2
         self.mode = Choice("show", self.modes, params.get("operation", "combine"))
-        self.scales = [Slider("scale $a$", 1, -3, 3, 0.1), Slider("scale $b$", 1, -3, 3, 0.1)]
-        self.controls = [self.mode, *self.scales] if self.pair else [self.scales[0]]
+        self.scales = [Slider(f"scale ${letter}$", 1, -3, 3, 0.1) for letter in SCALES[:max(2, len(self.tips))]]
+        self.controls = [self.mode, *self.scales] if self.pair else self.scales if self.many else [self.scales[0]]
         self.handles = [self.handle_type(self, tip) for tip in self.tips]
 
         self.remember_start()
 
     handle_type = TipHandle
-    colours = {"blue": "u", "yellow": "v"}
+    colours = {"blue": "u", "yellow": "v", "purple": "w", "pink": "p"}
+
+    def grown(self, request):
+        change = read_change(request, r"(?:vectors?|arrows?)")
+        if change is None:
+            return None
+        now, i = [tuple(map(float, t.target)) for t in self.tips], change.nth
+        numbers = numbers_in(change.rest)
+        if change.verb == "remove":
+            if change.rest:
+                if change.rest in LETTERS[:len(now)]:
+                    i = LETTERS.index(change.rest)
+                elif change.rest in self.colours:
+                    i = LETTERS.index(self.colours[change.rest])
+                elif not numbers or (i := next((k for k, v in enumerate(now) if np.allclose(v, numbers)), None) if len(numbers) == self.dims else None) is None:
+                    return None
+            elif not change.named:
+                return None
+            now = keep_all_but(now, i, 1, "vectors")
+        else:
+            many = change.many - len(now) if change.verb == "count" else change.many
+            if change.rest:
+                if not numbers or "(" not in change.rest and not change.named and len(numbers) != self.dims:
+                    return None
+                if len(numbers) % self.dims:
+                    raise RequestError(f"These vectors have {self.dims} numbers each. Try: add ({', '.join('123'[:self.dims])})")
+                new = [tuple(numbers[k:k + self.dims]) for k in range(0, len(numbers), self.dims)]
+            elif not change.named:
+                return None
+            elif many < 0 and change.many > 0:
+                now, new = now[:change.many], []
+            else:
+                new = [v for v in self.spare if not any(np.linalg.norm(np.cross([*v, 0][:3], [*w, 0][:3])) < 1e-6 for w in now)][:many]
+            room_for(len(now), max(len(new), many), MOST, "vectors")
+            now += new
+        return {"vectors": now} | ({"operation": self.mode.value} if self.pair and len(now) == 2 else {}), f"{len(now)} vector{'s' * (len(now) != 1)}"
+
+    spare = [(-2.0, 1.0), (1.0, -2.0), (1.0, 2.0), (3.0, 1.0), (-1.0, -2.0), (2.0, 3.0)]
 
     def parts(self):
-        parts = {name: Part(name, lambda t=t: t.target, t.set) for name, t in zip("uv", self.tips)}
-        for letter, slider in zip("ab" if self.pair else "a", self.scales):
+        parts = {name: Part(name, lambda t=t: t.target, t.set) for name, t in zip(LETTERS, self.tips)}
+        for letter, slider in zip(SCALES[:len(self.tips)], self.scales):
             def move(value, slider=slider, letter=letter):
                 if not slider.low <= value[0] <= slider.high:
                     raise RequestError(f"The scale {letter} goes from {slider.low:g} to {slider.high:g}.")
@@ -61,8 +104,8 @@ class Vectors(Editable, Visual):
         self.load(params)
         self.shape = Fill(style.GOOD, 0.12)
         self.helpers = Stroke(style.MUTED, 2)
-        self.ghosts = [Fill(style.MAIN, 0.45), Fill(style.ACCENT, 0.45)]
-        self.arrows = [Fill(style.MAIN), Fill(style.ACCENT)]
+        self.ghosts = [Fill(colour, 0.45) for colour in COLOURS[:max(2, len(self.tips))]]
+        self.arrows = [Fill(colour) for colour in COLOURS[:max(2, len(self.tips))]]
         self.result = Fill(style.GOOD)
         self.names = Fill(style.INK)
         self.over = [self.shape, self.helpers, *self.ghosts, *self.arrows, self.result, self.names,
@@ -71,8 +114,8 @@ class Vectors(Editable, Visual):
 
     def fit(self):
         points = [t.target for t in self.tips]
-        if self.pair:
-            points.append(points[0] + points[1])
+        if len(points) > 1:
+            points += list(np.cumsum(points, axis=0))
         half = max(5.0, 1.25 * max(max(abs(p[0]), abs(p[1]) * 1.9) for p in points))
         self.plane.look_at((-half, half))
 
@@ -101,6 +144,9 @@ class Vectors(Editable, Visual):
                 slider.draw()
 
     def redraw(self):
+        if self.many:
+            self.draw_many()
+            return
         plane, grow = self.plane, self.reveal
         for piece in (self.shape, self.helpers, self.result, *self.ghosts):
             piece.draw()
@@ -134,6 +180,31 @@ class Vectors(Editable, Visual):
         for handle, tip in zip(self.handles, self.tips):
             handle.draw(tip.value)
 
+    def total(self, now=True) -> np.ndarray:
+        """Each vector scaled, and all of them added up."""
+        return sum((s.value if now else s.target) * (t.value if now else t.target) for s, t in zip(self.scales, self.tips))
+
+    def draw_many(self):
+        """Three or more: each from the middle, then tip to tail to where they end up."""
+        plane, grow, names, at = self.plane, self.reveal, [], ORIGIN
+        for arrow, ghost, handle, tip, scale, letter in zip(self.arrows, self.ghosts, self.handles, self.tips, self.scales, LETTERS):
+            v = tip.value
+            arrow.draw(*plane.arrow(ORIGIN, v * grow))
+            step = scale.value * v * grow
+            ghost.draw(*(plane.arrow(at, at + step) if np.hypot(*at) > 1e-6 or abs(scale.value - 1) > 1e-3 else []))
+            at = at + step
+            handle.draw(v)
+            names += self._name(rf"\mathbf{{{letter}}}", v)
+        self.result.draw(*plane.arrow(ORIGIN, at))
+        self.names.draw(*names, *self._name(r"\mathrm{sum}", at))
+
+    def sum_formula(self) -> tuple[list, list]:
+        given = []
+        for letter, tip in zip(LETTERS, self.tips):
+            given += [rf"{chr(92) + ' ' if given else ''}\mathbf{{{letter}}} =", column(tip.target)]
+        terms = " + ".join(rf"{number(s.target)}\,\mathbf{{{letter}}}" for s, letter in zip(self.scales, LETTERS))
+        return given, [f"{terms} =".replace("+ -", "- "), column(self.total(False))]
+
     def _name(self, latex, tip):
         if not self.plane.shows(*tip):
             return []
@@ -146,6 +217,8 @@ class Vectors(Editable, Visual):
     def formulas(self):
         u = self.tips[0].target
         a, b = self.scales[0].target, self.scales[1].target
+        if self.many:
+            return self.sum_formula()
         if not self.pair:
             built = [r"|\mathbf{u}| = " + number(np.linalg.norm(u), 4)]
             if a != 1:
@@ -160,6 +233,8 @@ class Vectors(Editable, Visual):
 
     def readout(self):
         u = self.tips[0].target
+        if self.many:
+            return self.span()
         if not self.pair:
             return [f"direction = {number(np.degrees(np.arctan2(u[1], u[0])))}°"]
         v = self.tips[1].target
@@ -175,6 +250,13 @@ class Vectors(Editable, Visual):
         else:
             lines.append("together they span " + ("the plane" if self.dims == 2 else "a plane"))
         return lines
+
+    def span(self) -> list[str]:
+        """What three or more of them reach between them."""
+        tips = [t.target for t in self.tips]
+        rank = np.linalg.matrix_rank(tips, tol=1e-9)
+        lines = ["green: all of them, tip to tail", "together they span " + ("nothing", "a line", "the plane" if self.dims == 2 else "a plane", "all of space")[rank]]
+        return [*lines, "one more than needed: dependent" if rank == len(tips) - 1 else f"{len(tips) - rank} more than needed: dependent"] if rank < len(tips) else [*lines, "independent: none is wasted"]
 
     def grab(self, point):
         return next((h for h in self.handles if h.hit(point)), None)

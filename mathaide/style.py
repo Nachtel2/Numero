@@ -18,8 +18,10 @@ MARK = "#FF5CA8"      # what a request highlights or adds
 COLOURS = {"red": "#FF4D4D", "orange": "#FF9F45", "yellow": ACCENT, "green": GOOD, "blue": MAIN, "purple": THIRD, "pink": MARK, "white": INK}
 
 # Screen regions in manim units (the frame is 14.22 x 8): left, right, bottom, top
-PLOT = (-6.9, 3.35, -3.05, 2.45)
-SIDE = (3.75, 6.85, -3.05, 2.45)
-TITLE_Y = 3.62
-FORMULA_Y = 2.94
+PLOT = (-6.9, 3.35, -3.2, 2.0)
+SIDE = (3.75, 6.85, -3.2, 2.0)
+TABS = (-6.9, 6.85, 2.03, 2.33)   # right above the plot
+TITLE_Y = 3.34
+FORMULA_Y = 2.7
+BAR = (-7.2, 7.2, 3.68, 4.0)     # the menu bar
 PROMPT = (-6.9, 6.85, -3.8, -3.3)

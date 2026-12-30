@@ -11,7 +11,8 @@ from mathaide.manim import CameraFrame, Cone, Cube, Cylinder, SGroup, ThreeDAxes
 from mathaide.pieces import Choice, Eased, Fill, Slider, Stroke, circle, rectangle, surround, text
 from mathaide.visuals.base import TipHandle
 from mathaide.visuals.matrices import MatrixVisual, clean, rows
-from mathaide.visuals.vectors import Vectors, column
+from mathaide.visuals.vectors import COLOURS as ARROW_COLOURS
+from mathaide.visuals.vectors import LETTERS, Vectors, column
 
 COLOURS = (style.MAIN, style.ACCENT, style.THIRD)
 HATS = (r"\hat{\imath}", r"\hat{\jmath}", r"\hat{k}")
@@ -320,11 +321,12 @@ def turn(rotation: np.ndarray, t: float) -> np.ndarray:
 
 
 class SpaceVectors(InSpace, Vectors):
-    """One or two vectors in space: combining them, their dot product or their cross product."""
+    """One to four vectors in space: combining them, their dot product or their cross product."""
     title = "Vectors in space"
     dims = 3
     modes = {"combine": "combine", "dot": "dot", "cross": "cross"}
     partner = (-1.0, 1.0, 1.0)
+    spare = [(1.0, -2.0, 1.0), (-1.0, -1.0, 2.0), (2.0, 1.0, 0.0), (0.0, 2.0, 1.0), (-2.0, 1.0, 1.0)]
     handle_type = SpaceHandle
 
     def setup(self, params):
@@ -332,9 +334,10 @@ class SpaceVectors(InSpace, Vectors):
         self.build_space()
         self.shape = Solid(*Cube(color=style.GOOD, opacity=0.12, side_length=1).shift([0.5, 0.5, 0.5]).submobjects)
         self.edges, self.helpers = Stroke(style.GOOD, 2, 0.6), Stroke(style.MUTED, 2)
-        self.arrows = [SolidArrow(colour) for colour in COLOURS[:len(self.tips)]]
+        self.arrows = [SolidArrow(colour) for colour in ARROW_COLOURS[:len(self.tips)]]
+        self.ghosts = [SolidArrow(colour, 0.35) for colour in ARROW_COLOURS[:len(self.tips)]] if self.many else []
         self.result = SolidArrow(style.GOOD)
-        self.solids = [self.floor, self.axes, self.shape, self.edges, self.helpers, *self.arrows, self.result]
+        self.solids = [self.floor, self.axes, self.shape, self.edges, self.helpers, *self.ghosts, *self.arrows, self.result]
         self.over = [*self.solids, self.plane.mask, self.axis_names, self.names, *(h.dot for h in self.handles)]
         self.fit()
         self.plane.scale.value = self.plane.scale.target
@@ -344,6 +347,8 @@ class SpaceVectors(InSpace, Vectors):
         points = [t.target for t in self.tips]
         if self.pair:
             points.append(np.cross(*points) if self.fitted == "cross" else points[0] + points[1])
+        elif self.many:
+            points += list(np.cumsum(points, axis=0))
         self.plane.look(max(2.6, 1.15 * max(np.linalg.norm(p) for p in points)))
 
     def redraw(self):
@@ -351,6 +356,9 @@ class SpaceVectors(InSpace, Vectors):
             self.fit()
         self.draw_space()
         world, line, grow = self.plane.world, self.line, self.reveal
+        if self.many:
+            self.draw_many()
+            return
         u = self.tips[0].value
         v = self.tips[1].value if self.pair else ORIGIN
         a, b = self.scales[0].value, self.scales[1].value
@@ -386,6 +394,26 @@ class SpaceVectors(InSpace, Vectors):
         for handle, tip in zip(self.handles, self.tips):
             handle.draw(tip.value)
 
+    def draw_many(self):
+        world, grow, at, names = self.plane.world, self.reveal, ORIGIN, []
+        for arrow, ghost, handle, tip, scale, letter in zip(self.arrows, self.ghosts, self.handles, self.tips, self.scales, LETTERS):
+            v = tip.value
+            arrow.draw(world(v * grow))
+            step = scale.value * v * grow
+            ghost.draw(world(step))
+            ghost.shift(world(at) if np.linalg.norm(at) > 1e-6 or abs(scale.value - 1) > 1e-3 else [0, 0, -1e3])
+            at = at + step
+            handle.draw(v)
+            names.append((rf"\mathbf{{{letter}}}", v))
+        self.result.draw(world(at))
+        # Three of them make a box, whose volume says whether they reach all of space.
+        sides = np.column_stack([s.value * t.value for s, t in zip(self.scales, self.tips)]) if len(self.tips) == 3 else np.zeros((3, 3))
+        for which in range(len(self.shape.submobjects)):
+            self.shape.place(which, world(sides * grow))
+        self.edges.draw(*(self.line(sides @ c, sides @ c + sides[:, i]) for c in map(np.array, product((0, 1), repeat=3)) for i in range(3) if c[i] == 0) if len(self.tips) == 3 else [])
+        self.helpers.draw()
+        self.names.draw(*(points for latex, tip in [*names, (r"\mathrm{sum}", at)] if np.linalg.norm(tip) > 1e-9 for points in self._name(latex, tip)))
+
     def formulas(self):
         given, built = super().formulas()
         if self.pair and self.mode.value == "cross":
@@ -397,6 +425,9 @@ class SpaceVectors(InSpace, Vectors):
     def readout(self):
         u = self.tips[0].target
         turn = ["", "drag the background to turn"]
+        if self.many:
+            volume = abs(np.linalg.det([t.target for t in self.tips])) if len(self.tips) == 3 else None
+            return [*self.span(), *([f"volume of the box = {number(volume, 4)}"] if volume is not None else []), *turn]
         if not self.pair:
             above = np.degrees(np.arctan2(u[2], np.hypot(*u[:2])))
             return [f"{number(abs(above))}° {'above' if above >= 0 else 'below'} the floor", *turn]

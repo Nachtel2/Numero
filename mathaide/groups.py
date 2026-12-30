@@ -18,8 +18,9 @@ from mathaide.shapes import (
     ELSEWHERE, NAMES, POLYGONS, SHAPES, SOLID, Dim, Flat, Shape, ShapeError, Solid, base_corners, read_shape, show,
 )
 
-MOST = 3
-MOST_SLIDERS = 7
+MOST = 5
+LETTERS = "abcde"
+MOST_SLIDERS = 14
 SNUG = 1e-5  # how far over a perfect fit still counts as fitting
 
 # Sizes that stretch a shape sideways, and those that stretch it upwards. A shape
@@ -223,7 +224,8 @@ def largest(inner, di, outer, do) -> dict:
 
 # ---- A group as one shape ---------------------------------------------------
 
-ORDER = [("left", "first"), ("right", "second")], [("left", "first"), ("middle", "second"), ("right", "third")]
+ORDER = ([("left", "first"), ("right", "second")], [("left", "first"), ("middle", "second"), ("right", "third")],
+         *([(w, w) for w in ("first", "second", "third", "fourth", "fifth")[:n]] for n in (4, 5)))
 
 
 class Group(Shape):
@@ -265,7 +267,9 @@ class Group(Shape):
     def title(self, d):
         plain = self._base_name(0)
         if not self.inside and len({self._base_name(i) for i in range(len(self.members))}) == 1:
-            return f"{('Two', 'Three')[len(self.members) - 2]} {plain}{'es' if plain[-1] in 'sx' else 's'}"
+            return f"{('Two', 'Three', 'Four', 'Five')[len(self.members) - 2]} {plain}{'es' if plain[-1] in 'sx' else 's'}"
+        if len(self.members) > 3 and not self.inside:
+            return f"{('Four', 'Five')[len(self.members) - 4]} {'solids' if self.solid else 'shapes'}"
         names = [n.split(" ", 1)[1] if n.startswith(("outer ", "inner ")) else n for n in self.names]
         joined = " and ".join(names[1:]) if self.inside else ", ".join(names[:-1]) + f" and {names[-1]}"
         title = f"{joined} inside a{'n' if names[0][0] in 'aeiou' else ''} {names[0]}" if self.inside else joined
@@ -300,14 +304,14 @@ class Group(Shape):
         out = {}
         for i, (shape, name, d) in enumerate(zip(self.members, self.names, self.start)):
             for key, dim in shape.dims.items():
-                out[f"{'abc'[i]}{key}"] = Dim(f"{name} {dim.label}".replace(" across", ""), d[key], dim.words, dim.more, dim.less, dim.low, dim.high, dim.step, dim.length)
+                out[f"{LETTERS[i]}{key}"] = Dim(f"{name} {dim.label}".replace(" across", ""), d[key], dim.words, dim.more, dim.less, dim.low, dim.high, dim.step, dim.length)
         return out
 
     def of(self, i, d) -> dict:
-        return {key: d[f"{'abc'[i]}{key}"] for key in self.members[i].dims}
+        return {key: d[f"{LETTERS[i]}{key}"] for key in self.members[i].dims}
 
     def together(self, parts) -> dict:
-        return {f"{'abc'[i]}{key}": v for i, part in enumerate(parts) for key, v in part.items()}
+        return {f"{LETTERS[i]}{key}": v for i, part in enumerate(parts) for key, v in part.items()}
 
     def each(self, d) -> list[tuple]:
         """(shape, its sizes, where it stands) for every member."""
@@ -399,15 +403,17 @@ class Group(Shape):
     def notes(self, d):
         word = "volume" if self.solid else "area"
         sizes = [self.amount(i, d) for i in range(len(self.members))]
-        lines = [f"the {self.names[2]}'s {word} = {show(sizes[2])}"] if len(sizes) == 3 else []
+        lines = [f"the {name}'s {word} = {show(size)}" for name, size in zip(self.names[2:], sizes[2:])]
         if self.inside:
             for name, size in zip(self.names[1:], sizes[1:]):
                 share = size / sizes[0]
                 lines += [f"{name} fills {neat(share)}" if len(sizes) == 2 else f"{name}: {neat(share)}"]
             if len(sizes) == 2:
                 lines.append(f"{word} left over = {show(sizes[0] - sizes[1])}")
-            elif np.isclose(sizes[1] + sizes[2], sizes[0]):
+            elif np.isclose(sum(sizes[1:]), sizes[0]):
                 lines.append(f"together, exactly the {self.names[0]}")
+            return lines
+        if len(sizes) > 3:
             return lines
         big, small = np.argmax(sizes[:2]), np.argmin(sizes[:2])
         if np.isclose(sizes[0], sizes[1]):
@@ -449,7 +455,7 @@ class FlatGroup(Group, Flat):
         for i, (shape, part, at) in enumerate(self.each(d)):
             for spot, move in shape.handles(part):
                 out.append((np.asarray(spot) + at, lambda d, x, y, i=i, move=move, at=at:
-                            d | {f"{'abc'[i]}{k}": v for k, v in move(self.of(i, d), x - at[0], y - at[1]).items()}))
+                            d | {f"{LETTERS[i]}{k}": v for k, v in move(self.of(i, d), x - at[0], y - at[1]).items()}))
         return out
 
 
@@ -485,7 +491,7 @@ def neat(share: float) -> str:
 WITHIN = r"\b(?:inscribed )?(?:inside(?: of)?|within|into|in)\b|\binscribed\b(?: in)?"
 AROUND = r"\b(?:around|surrounding|containing|enclosing|outside(?: of)?|circumscribed(?: (?:about|around))?|that contains|holding)\b"
 BESIDE = r"\b(?:next to|beside|alongside|and|plus|vs|versus|compared (?:to|with)|against|with|or|to)\b|,|&"
-MANY = {"2": 2, "3": 3, "two": 2, "three": 3}
+MANY = {"2": 2, "3": 3, "4": 4, "5": 5, "two": 2, "three": 3, "four": 4, "five": 5}
 
 
 def find_shapes(s: str) -> list[tuple[int, int, str]]:
@@ -517,7 +523,7 @@ def read_group(s: str) -> dict | None:
         return None
     if len(found) == 1:
         start, end, _ = found[0]
-        many = re.search(r"\b(2|3|two|three) (?:\w+ )?$", s[:start])
+        many = re.search(r"\b([2-5]|two|three|four|five) (?:\w+ )?$", s[:start])
         if many and s[start:end].endswith("s") and not re.search(r"\b(?:with|use|using|sum)\b", s):
             one = read_shape(f"{s[:many.start()]} {s[many.end(1):]}")
             return {"group": [one] * MANY[many[1]], "inside": False} if one else None
@@ -542,7 +548,7 @@ def read_group(s: str) -> dict | None:
         texts[-1] = re.sub(rf"(?:{WITHIN}|{AROUND})(?: (?:it|them|that))?", " ", texts[-1])
     shapes = []
     for text in texts:  # "two circles and a square"
-        many = re.search(r"\b(\d+|two|three) (?=(?:\w+ )?\w+(?:s|es)\b)", text)
+        many = re.search(r"\b(\d+|two|three|four|five) (?=(?:\w+ )?\w+(?:s|es)\b)", text)
         many = many if many and find_shapes(text) and text[:find_shapes(text)[0][1]].endswith("s") else None
         if many and int(MANY.get(many[1], many[1])) > MOST:
             raise ShapeError(f"I can show up to {MOST} shapes at once.")
@@ -592,7 +598,7 @@ def read_joining(s: str, shape, sizes) -> dict | None:
     if len(found) != 1:
         return None
     start, end, called = found[0]
-    if group and re.match(rf"{POLITE}(?:(?:show|give|draw)(?: me)? |i want )?(?:2|3|two|three) ", s) and (several := read_group(s)):
+    if group and re.match(rf"{POLITE}(?:(?:show|give|draw)(?: me)? |i want )?(?:[2-5]|two|three|four|five) ", s) and (several := read_group(s)):
         return several  # "two circles" asks for two, not for the circle to be doubled
     if group and re.match(rf"{POLITE}(?:(?:show|give|draw)(?: me)? |i want )?an? ", s[:start + 1]) and not re.search(rf"{here}\s*$", s[end:]) \
             and re.search(r"\b(?:with|of)\b|\d", s) and (one := read_shape(s)):
@@ -602,7 +608,7 @@ def read_joining(s: str, shape, sizes) -> dict | None:
         if inside:
             raise ShapeError("I can put shapes inside one other shape, but not nested deeper than that.")
         return {"group": [new, *members], "inside": True} if new else None
-    m = re.match(rf"{POLITE}(?:(?:put|place|fit|inscribe|show|draw|add|include|give me|insert|with|and|circumscribe)(?: me)? )?(an?|another|2|3|two|three) ", s)
+    m = re.match(rf"{POLITE}(?:(?:put|place|fit|inscribe|show|draw|add|include|give me|insert|with|and|circumscribe)(?: me)? )?(an?|another|[2-5]|two|three|four|five) ", s)
     if not m:
         return None
     adding = bool(re.search(r"\b(?:put|place|fit|inscribe|add|include|insert|circumscribe|also)\b|^\s*(?:and|with)\b", s))
@@ -646,7 +652,7 @@ def member_words(group: Group) -> list[str]:
             free = i == 0 or count == 2
         else:
             left, nth = ORDER[count - 2][i]
-            which, free = rf"(?:{left}|{nth}|{i + 1}(?:st|nd|rd))", True
+            which, free = rf"(?:{left}|{nth}|{i + 1}(?:st|nd|rd|th))", True
         other = rf"(?:{name}|shape|one|1|entry)"
         choices = ([rf"{which}(?:[- ]?(?:most|hand))? {other}"] if free else []) + ([name] if alone else [])
         out.append(rf"\b(?:{'|'.join(choices)})")

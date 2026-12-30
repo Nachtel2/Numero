@@ -1,6 +1,7 @@
 """Several functions at once, functions in pieces, and curves traced out by a moving point."""
 from __future__ import annotations
 
+import re
 from itertools import combinations
 
 import numpy as np
@@ -8,14 +9,17 @@ import sympy as sp
 
 from mathaide import style
 from mathaide.analysis import Function, x
-from mathaide.graphs import Many, latex, t, theta
+from mathaide.graphs import MOST_CURVES, Many, latex, t, theta, y
+from mathaide.growing import FUNCTIONS, colour_index, keep_all_but, parsed, read_change, read_function, read_relations, room_for
 from mathaide.knobs import Knob
 from mathaide.pieces import Choice, Fill, PolarPlane, Slider, Stroke, circle, text
 from mathaide.request import RequestError
 from mathaide.visuals.base import Plot
 from mathaide.visuals.graphs import Graph, Runner, fit, short
 
-NAMES = "fghpqr"
+OTHERS = (style.THIRD, "#F4A9C0", "#5CD0B3", "#C98A4B")  # the colours of curves beside the first
+OTHER_COLOURS = ("purple", "pink", "teal", "brown")
+NAMES = "fghpqruv"
 
 
 class Several(Plot):
@@ -50,6 +54,9 @@ class Several(Plot):
             middle = (ends[0] + ends[1]) / 2
             heights = np.concatenate([f(np.linspace(*ends, 60)) for f in self.all[:2]])
             self.plane.look_at((ends[0] - room, ends[1] + room), y_centre=float(np.nanmean(heights)) if np.isfinite(heights).any() else middle)
+
+    def grown(self, request):
+        return grown_functions(self, request, [f.expr for f in self.all])
 
     def enclosed(self) -> tuple[float, float]:
         """Between the two crossings nearest the middle, where there's an area to speak of."""
@@ -180,9 +187,86 @@ class Several(Plot):
                 if plane.x0 <= a <= plane.x1:
                     spots.setdefault((round(a, 6), round(b, 6)), set()).update(pair)
             shown = list(spots.items())
-            lines += [f"${' = '.join(NAMES[i] for i in sorted(who))}$ at ({short(a)}, {short(b)})" for (a, b), who in shown[:6]]
-            lines += [f"and {len(shown) - 6} more"] if len(shown) > 6 else [] if shown else ["they don't cross here"]
+            room = max(1, 7 - len(lines))
+            lines += [f"${' = '.join(NAMES[i] for i in sorted(who))}$ at ({short(a)}, {short(b)})" for (a, b), who in shown[:room]]
+            lines += [f"and {len(shown) - room} more crossings"] if len(shown) > room else [] if shown else ["they don't cross here"]
         return [*lines, "", *self.probe_lines()]
+
+
+def grown_functions(visual, request, shown):
+    """More or fewer functions on the same axes; or equations beside them."""
+    s = re.sub(r"^\W*and (?=\S)(?!add|then|now)", "add ", request.strip(), flags=re.I)
+    change = read_change(s, r"(?:functions?|curves?|graphs?|plots?|equations?)")
+    if change is None:
+        return None
+    kept = {"show": visual.show.value} if visual.kind == "several" else {}
+
+    def of(functions, note):
+        return ({"kind": "several", "functions": functions} | kept if len(functions) > 1 else {"kind": "plot", "function": functions[0]}), note
+    if change.verb == "remove":
+        i = change.nth
+        if change.rest:
+            i = colour_index(change.rest, len(shown))
+            if i is None and change.rest in NAMES[:len(shown)]:
+                i = NAMES.index(change.rest)
+            if i is None and (gone := read_function(change.rest)) is not None:
+                i = next((k for k, f in enumerate(shown) if f == gone or sp.simplify(f - gone) == 0), None)
+                if i is None:
+                    raise RequestError("That function isn't on the graph.")
+            if i is None:
+                return None
+        elif not change.named:
+            return None
+        return of(keep_all_but(shown, i, 1, "functions"), "one removed")
+    many = change.many - len(shown) if change.verb == "count" else change.many
+    if change.verb == "count" and not 1 <= change.many <= MOST_CURVES:
+        raise RequestError(f"I can plot up to {MOST_CURVES} functions together.")
+    if many < 0:
+        return of(shown[:many], f"{change.many} functions")
+    if change.rest:
+        one = read_function(change.rest)
+        if one is not None and s != request.strip():  # "and x^2"
+            room_for(len(shown), 1, MOST_CURVES, "functions")
+            return of([*shown, one], "added")
+        new = None if one is not None else read_relations(change.rest)
+        if new is None:
+            return None  # other functions are read as they always were
+        rules = [*((y - f, "=", 0.0) for f in shown), *new]
+        room_for(len(shown), len(new), 6, "equations")
+        return {"kind": "implicit", "relations": rules}, "equation added"
+    if not change.named:
+        return None
+    room_for(len(shown), many, MOST_CURVES, "functions")
+    spare = [f for f in map(read_function, FUNCTIONS) if f not in shown]
+    return of([*shown, *spare[:many]], "added " + ", ".join(map(str, spare[:many])))
+
+
+def another_curve(visual, request, nouns, read, spare, settings):
+    """The same for curves traced by a point: the first moves, and the others are drawn beside it."""
+    change = read_change(request, nouns)
+    if change is None or change.verb == "count" and not 1 <= change.many <= 5:
+        return None
+    others = list(visual.others)
+    if change.verb == "remove":
+        if change.rest or not change.named:
+            return None
+        whole = keep_all_but([None, *others], change.nth, 1, "curves")
+        others = whole if whole[0] is not None else whole[1:]
+        first = {settings: others.pop(0)} if whole[0] is not None else {}
+        return visual.carry_over() | ({"name": visual.plain_title, "span": None} if first else {}) | first | {"others": others}, "one removed"
+    if change.rest:
+        new = read(change.rest)
+        if new is None:
+            return None
+        new = [new]
+    elif not change.named:
+        return None
+    else:
+        many = change.many - len(others) - 1 if change.verb == "count" else change.many
+        new = [one for one in spare if one not in others][:many] if many > 0 else []
+        others = others[:change.many - 1] if change.verb == "count" else others
+    room_for(len(others) + 1, len(new), 5, "curves")
+    return visual.carry_over() | {"others": [*others, *new]}, f"{len(others) + len(new) + 1} curves"
 
 
 class Pieces(Plot):
@@ -237,17 +321,31 @@ class Curve(Graph):
     kind = "parametric"
     title = "Parametric curve"
     subjects = {"path"}
-    keeps = ("path", "span", "name")
+    keeps = ("path", "span", "name", "others")
     letter = "t"
+    plain_title = "Parametric curve"
     examples = [dict(path=(3 * sp.sin(3 * t), 2 * sp.sin(2 * t)), name="Lissajous curve"), dict(path=(t - sp.sin(t), 1 - sp.cos(t)), span=(0.0, 4 * np.pi), name="Cycloid"),
                 dict(path=(3 * sp.cos(t), 2 * sp.sin(t))), dict(path=(t**2 - 2, t**3 / 2 - 3 * t / 2), span=(-2.3, 2.3)), dict(path=(t * sp.cos(t) / 4, t * sp.sin(t) / 4), span=(0.0, 6 * np.pi))]
 
     def expressions(self, params) -> tuple:
         return params["path"]
 
-    def span_for(self, params):
+    def grown(self, request):
+        def read(text):
+            found = parsed(f"parametric {text}")
+            return found.params.get("path") if found and found.kind == "parametric" else None
+        spare = [(2 * sp.cos(t), 2 * sp.sin(t)), (3 * sp.cos(t), sp.sin(t)), (t / 2, sp.sin(t)), (sp.cos(t), 3 * sp.sin(t))]
+        return another_curve(self, request, r"(?:parametric |polar )?(?:curves?|graphs?|paths?|equations?|functions?)", read, spare, "path")
+
+    def beside(self, other) -> tuple:
+        """Points along one of the other curves."""
+        fx, fy = Many(other[0], t), Many(other[1], t)
+        ts = np.linspace(*self.span_for({}, fx, fy), 2001)
+        return fx(ts), fy(ts)
+
+    def span_for(self, params, fx=None, fy=None):
         """How far t has to go to draw it all."""
-        fx, fy = self.x, self.y
+        fx, fy = fx or self.x, fy or self.y
         if not (fx.expr.has(sp.sin, sp.cos) or fy.expr.has(sp.sin, sp.cos)):
             return -3.0, 3.0
         at = np.array([0.3, 1.1, 2.7])
@@ -269,7 +367,9 @@ class Curve(Graph):
         if not np.isfinite(self.xs + self.ys).any():
             raise RequestError("That curve isn't defined anywhere in that range.")
         self.dx, self.dy = self.x.slope(t), self.y.slope(t)
-        fit(self.plane, np.column_stack([self.xs, self.ys]))
+        self.others = list(params.get("others") or [])
+        self.rest = [self.beside(other) for other in self.others]
+        fit(self.plane, np.concatenate([np.column_stack(both) for both in [(self.xs, self.ys), *self.rest]]))
         self.t = Runner(f"${self.letter}$", *map(float, span))
         self.motion = Choice("motion", {"play": True, "pause": False}, True)
         self.arrow = Choice("velocity", {"off": False, "on": True}, False)
@@ -277,7 +377,9 @@ class Curve(Graph):
         self.whole, self.traced = Stroke(style.MAIN, 4, 0.45), Stroke(style.MAIN, 5)
         self.helper = Stroke(style.ACCENT, 2.5)
         self.velocity, self.dot = Fill(style.GOOD), Fill(style.HANDLE)
-        self.over = [self.whole, self.traced, self.helper, self.velocity, self.dot]
+        self.beside_drawn = None
+        self.besides = [Stroke(colour, 4) for colour in OTHERS[:len(self.others)]]
+        self.over = [*self.besides, self.whole, self.traced, self.helper, self.velocity, self.dot]
 
     def step(self, dt):
         self.t.running = self.motion.value and self.reveal == 1
@@ -291,6 +393,11 @@ class Curve(Graph):
         jump = 4.0
         n = max(2, int(len(self.ts) * self.reveal))
         self.whole.draw(*plane.path(self.xs[:n], self.ys[:n], jump))
+        view = plane.remember(), self.reveal
+        for stroke, (xs, ys) in zip(self.besides, self.rest) if view != self.beside_drawn else ():
+            m = max(2, int(len(xs) * self.reveal))
+            stroke.draw(*plane.path(xs[:m], ys[:m], jump))
+        self.beside_drawn = view
         so_far = self.ts <= at
         self.traced.draw(*plane.path(np.r_[self.xs[so_far], self.x(at)], np.r_[self.ys[so_far], self.y(at)], jump))
         here = self.spot(at)
@@ -313,7 +420,10 @@ class Curve(Graph):
         if self.arrow.value and np.isfinite(push):
             lines.append(f"speed = {short(push, 3)}")
         length = np.nansum(np.where(np.hypot(np.diff(self.xs), np.diff(self.ys)) < 5, np.hypot(np.diff(self.xs), np.diff(self.ys)), np.nan))
-        return [*lines, f"whole length = {short(length, 4)}"]
+        return [*lines, f"whole length = {short(length, 4)}", *self.named_others()]
+
+    def named_others(self):
+        return [f"{name}: $({latex(a)},\\ {latex(b)})$" for name, (a, b) in zip(OTHER_COLOURS, self.others)]
 
     def knobs(self):
         def put(value):
@@ -335,8 +445,9 @@ class Polar(Curve):
     kind = "polar"
     title = "Polar graph"
     subjects = {"radius"}
-    keeps = ("radius", "span", "name")
+    keeps = ("radius", "span", "name", "others")
     letter = r"\theta"
+    plain_title = "Polar graph"
     examples = [dict(radius=2 - 2 * sp.cos(theta), name="Cardioid"), dict(radius=3 * sp.cos(5 * theta), name="Rose with 5 petals"), dict(radius=theta / 4, span=(0.0, 6 * np.pi), name="Archimedean spiral"),
                 dict(radius=1 + 2 * sp.cos(theta), name="Limaçon"), dict(radius=3 * sp.cos(4 * theta), name="Rose with 8 petals")]
 
@@ -350,10 +461,26 @@ class Polar(Curve):
         super().setup(params)
         self.r = Many(self.radius, theta)
 
-    def span_for(self, params):
+    def grown(self, request):
+        def read(text):
+            found = parsed(f"polar {text if '=' in text or not re.search(r'[0-9(]', text) else f'r = {text}'}")
+            return found.params.get("radius") if found and found.kind == "polar" else None
+        spare = [sp.Integer(2), 2 * sp.sin(theta), 3 * sp.cos(2 * theta), 1 + sp.sin(theta)]
+        return another_curve(self, request, r"(?:parametric |polar )?(?:curves?|graphs?|equations?|functions?)", read, spare, "radius")
+
+    def beside(self, other):
+        r = sp.sympify(other).subs(theta, t)
+        fx, fy = Many(r * sp.cos(t), t), Many(r * sp.sin(t), t)
+        ts = np.linspace(0, 6 * np.pi, 3001) if r.free_symbols and not r.has(sp.sin, sp.cos, sp.tan) else np.linspace(*Curve.span_for(self, {}, fx, fy), 2001)
+        return fx(ts), fy(ts)
+
+    def named_others(self):
+        return [f"{name}: $r = {latex(sp.sympify(r))}$" for name, r in zip(OTHER_COLOURS, self.others)]
+
+    def span_for(self, params, fx=None, fy=None):
         if not self.radius.has(sp.sin, sp.cos, sp.tan) and self.radius.free_symbols:
             return 0.0, 6 * np.pi
-        return super().span_for(params)
+        return super().span_for(params, fx, fy)
 
     def draw_helper(self, at, here, seen):
         self.helper.draw(*(self.plane.line((0, 0), here) if np.isfinite(here).all() else []))

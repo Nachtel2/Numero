@@ -270,7 +270,7 @@ class Data(Chart):
         if re.fullmatch(r"(?:add|include|put in|throw in|give me)(?: in)? (?:an?|another|1) (?:\w+ )?outlier", s):
             q1, middle, q3 = quartiles(v)
             return np.append(v, np.ceil(q3 + 3 * max(q3 - q1, 0.2 * abs(middle), 1.0))), [*names, "Outlier"] if names else [], "added an outlier"
-        if m := re.fullmatch(rf"(?:add|include|insert|append|put in)(?: in)?(?: (?:a|an|the|another|1))?(?: (?:new|more|extra))?(?: {each})?(?: (?:of|at|for|with|called|named|height|value))*((?: ?(?:,|and|{N}|[a-z][a-z'-]*))*)", s):
+        if m := re.fullmatch(rf"(?:add|include|insert|append|put in)(?: in)?(?: (?:a|an|the|another|1)\b)?(?: (?:new|more|extra)\b)?(?: {each}\b)?(?: (?:of|at|for|with|called|named|height|value))*((?: ?(?:,|and|{N}|[a-z][a-z'-]*))*)", s):
             return self._add(m[1])
         if m := re.fullmatch(rf"(?:remove|delete|drop|take away|take out|get rid of|lose|hide)(?: (.+))", s):
             exact = re.fullmatch(rf"(?:the |a )?({N})", m[1])
@@ -314,7 +314,7 @@ class Data(Chart):
     def _add(self, what):
         pairs, words = [], []
         for number, word in re.findall(rf"({N})|([a-z][a-z'-]*)", what):
-            if word and word not in ("and", "a", "an", "of", "at", "with", "value", "another", "more"):
+            if word and word not in ("and", "a", "an", "of", "at", "with", "value", "another", "more", "bar", "slice", "number", "score", "entry", "piece", "new", "extra"):
                 words.append(word)
             elif number:
                 pairs.append((" ".join(words), _number(number)))

@@ -31,7 +31,7 @@ def strip_units(s: str) -> str:
     return re.sub(r"(?<=\d) ?(?:units?|cm|mm|inch(?:es)?|feet|ft|met(?:er|re)s?|degrees?|deg|°)(?= |$)", "", s)
 
 
-COLOURS = (style.MAIN, style.ACCENT, style.THIRD)
+COLOURS = (style.MAIN, style.ACCENT, style.THIRD, "#F4A9C0", "#5CD0B3")
 
 
 class Shapes(Adjustable, Visual):

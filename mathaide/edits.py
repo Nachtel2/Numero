@@ -138,22 +138,30 @@ class Reader:
                      + (rf"|\b{letter}\b(?! ?(?:want|need|would|'))" if letter != "i" else ""), hat)
         take(rf"\b{ORDINAL} basis vector\b", lambda m: found.append(self.need("ijk"[WHICH[m[1]]], f"{m[1]} basis vector")))
         colours = self.visual.colours
-        take(r"\b(?:the )?(blue|yellow|purple|violet|green)(?: (?:arrow|vector|1|line))?\b",
+        take(r"\b(?:the )?(blue|yellow|purple|violet|green|pink)(?: (?:arrow|vector|1|line))?\b",
              lambda m: found.append(self.need(colours.get(m[1], ""), f"{m[1]} arrow")))
         pair = "u" in self.parts and "v" in self.parts
         if pair:
-            take(r"\b(?:(?:both|all|each|the|of) )+(?:\d )?(?:vectors?|arrows?)\b", lambda m: found.extend("uv"))
-            take(r"\b(?:them(?: both)?|both(?: of them)?)\b(?! (?:the |of )*[xyzuv]\b)", lambda m: found.extend("uv"))
-            take(rf"\b(?:the )?{ORDINAL} (?:vector|arrow)\b", lambda m: found.append("u" if WHICH[m[1]] == 0 else "v"))
-        take(r"\b(?:the )?(?:input |original )?(?:vector |arrow )?(?<![\w-])([uv])(?:'s)?\b(?: vector\b)?",
+            names = [n for n in "uvwp" if n in self.parts]
+            take(r"\b(?:(?:both|all|each|every|the|of) )+(?:\d )?(?:vectors?|arrows?)\b", lambda m: found.extend(names))
+            take(r"\b(?:them(?: both| all)?|both(?: of them)?|all of them)\b(?! (?:the |of )*[xyzuvwp]\b)", lambda m: found.extend(names))
+            take(rf"\b(?:the )?({ORDINAL[1:-1]}|fourth|4th) (?:vector|arrow)\b", lambda m: found.append(self.nth_vector(names, m[1])))
+        take(rf"\b(?:the )?(?:input |original )?(?:vector |arrow )?(?<![\w-])([{'uvwp' if 'w' in self.parts else 'uv'}])(?:'s)?\b(?: vector\b)?",
              lambda m: found.append(self.need(m[1], f"vector {m[1]}")))
         if not pair:
             alone = "v" if hats else "u"
             take(r"\b(?:the|this|that|my|input|original) (?:input |original )?(?:vector|arrow)\b(?:'s)?|\b(?:vector|arrow)(?= (?:to|=))",
                  lambda m: found.append(alone))
-        take(r"\b(?:scale|scalar|slider|coefficient|multiplier) ([ab])\b|(?<=\bset )([ab])\b|(?<=\bmake )([ab])(?= -?[\d.]+ $)|(?<=\bchange )([ab])(?= to\b)",
+        take(r"\b(?:scale|scalar|slider|coefficient|multiplier) ([a-d])\b|(?<=\bset )([a-d])\b|(?<=\bmake )([a-d])(?= -?[\d.]+ $)|(?<=\bchange )([a-d])(?= to\b)",
              lambda m: found.append(self.need("scale " + next(filter(None, m.groups())), "scale slider")))
         return s, found, cells
+
+    @staticmethod
+    def nth_vector(names, word) -> str:
+        i = {"fourth": 3, "4th": 3}.get(word, WHICH.get(word, 0))
+        if i >= len(names):
+            raise RequestError(f"There are only {len(names)} vectors here.")
+        return names[i]
 
     def components(self, s: str) -> tuple[str, list[str]]:
         words: list[str] = []
@@ -181,7 +189,8 @@ class Reader:
         if self.visual.kind == "matrix":
             return "v"
         if "v" in self.parts:
-            raise RequestError("Which vector do you mean, u or v?")
+            names = [n for n in "uvwp" if n in self.parts]
+            raise RequestError(f"Which vector do you mean, {', '.join(names[:-1])} or {names[-1]}?")
         return "u"
 
     # -- Numbers on the right-hand side
@@ -407,8 +416,8 @@ def _carry_out(s: str, reader: Reader) -> bool:
     if re.search(r"\b(?:point\w*|aim|face)\b", s):
         s = re.sub(r"\b(?:along|in|on|down|towards?|to) (?:the )?(?:positive )?([xyz])(?:[ -]?(?:axis|direction))?\b", r" axis_\1 ", s)
     # "v sub z", "v_z" and "vz" all mean the z of v
-    s = re.sub(r"\b([uv])(?:_| sub |_\{)?([xyz])\b\}?", r" \2 of \1 ", s)
-    s = re.sub(r"\b([uv])(?:_| sub )([123])\b", lambda m: f" {AXES[int(m[2]) - 1]} of {m[1]} ", s)
+    s = re.sub(r"\b([uvwp])(?:_| sub |_\{)?([xyz])\b\}?", r" \2 of \1 ", s)
+    s = re.sub(r"\b([uvwp])(?:_| sub )([123])\b", lambda m: f" {AXES[int(m[2]) - 1]} of {m[1]} ", s)
     s = re.sub(r"\b(?:entry|element) (\d) (\d)\b", r"row \1 column \2", s)
 
     def keep(m):

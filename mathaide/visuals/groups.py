@@ -1,4 +1,4 @@
-"""Two or three shapes at once; see mathaide/groups.py for how they fit together."""
+"""Two to five shapes at once; see mathaide/groups.py for how they fit together."""
 from __future__ import annotations
 
 import re
@@ -6,7 +6,7 @@ import re
 import numpy as np
 
 from mathaide import style
-from mathaide.groups import Group, plain_names, make_group, member_words
+from mathaide.groups import LETTERS, Group, plain_names, make_group, member_words
 from mathaide.knobs import Knob
 from mathaide.request import RequestError
 from mathaide.shapes import BIGGEST, ShapeError
@@ -27,8 +27,12 @@ class Together:
 
     def arrange(self):
         super().arrange()
-        for slider in self.controls:
-            slider.height = min(0.95, 3.9 / len(self.controls))
+        most = 7 if len(self.shape.members) < 4 else 6
+        rows = [key for key, dim in self.shape.dims.items() if dim.length] if len(self.sliders) > most else list(self.sliders)
+        rows = [key for key in rows if "corner" not in self.shape.dims[key].label] if len(rows) > most else rows
+        for key, slider in self.sliders.items():  # the rest can still be asked for by name
+            slider.hidden = key not in rows[:most]
+            slider.height = 0.0 if slider.hidden else min(0.88, (3.9 if len(self.shape.members) < 4 else 3.5) / min(len(rows), most))
 
     def what(self):
         return "This"
@@ -48,7 +52,7 @@ class Together:
 
     def _member_knobs(self, i):
         """(token, Dim or Measure, Knob) for each number of one member."""
-        shape, name, letter = self.shape.members[i], self.shape.names[i], "abc"[i]
+        shape, name, letter = self.shape.members[i], self.shape.names[i], LETTERS[i]
 
         def put(change):
             def run(v):

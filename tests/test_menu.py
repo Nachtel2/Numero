@@ -16,7 +16,7 @@ KINDS = {"Graph of a function": "plot", "Several functions": "several", "Piecewi
          "Number line": "numberline", "Complex number": "complex", "Complex function": "complex", "Venn diagram": "venn", "Triangle": "shape", "Flat shape": "shape", "3D shape": "shape", "Circle inside a square": "shape",
          "Mandelbrot set": "fractal", "Julia set": "fractal", "Newton's fractal": "fractal", "Bar graph": "data", "Line graph": "data", "Pie chart": "data", "Histogram": "data", "Box plot": "data", "Scatter plot": "scatter",
          "Mean and median": "data", "Standard deviation": "data", "Normal distribution": "distribution", "Binomial distribution": "distribution", "Central limit theorem": "sampling", "Confidence interval": "sampling",
-         "Hypothesis test": "test", "Bayes' theorem": "bayes"}
+         "Hypothesis test": "test", "Bayes' theorem": "bayes"} | {name: "counting" for column in COLUMNS[-2:] for _, entries in column for name, _ in entries}
 
 
 @pytest.fixture(scope="module")

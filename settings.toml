@@ -3,6 +3,7 @@
 # the terminal lists what there is.
 monitor = {linux = "DP-0", windows = "", macos = ""}
 window_size = [1600, 900]       # shrunk if it doesn't fit
+saves = ""                      # the folder for saved files; "" is Numero, in your Documents
 
 [voice]
 enabled = true

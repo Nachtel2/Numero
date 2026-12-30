@@ -50,6 +50,7 @@ def main():
 
     class Lesson(Stage):
         debug = args.debug
+        folder = Path(settings["saves"]).expanduser() if settings.get("saves") else None
 
         def construct(self):
             if voice["enabled"] and not args.no_voice:

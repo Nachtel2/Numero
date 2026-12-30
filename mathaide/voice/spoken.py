@@ -45,6 +45,14 @@ MISHEARD = [
     (r"\bpolar rows\b", "polar rose"), (r"\b(?:victor|vector|factor) (?=fields?\b)", "vector "), (r"\b(?:contra|counter|contour|con tour) (?=maps?\b|plots?\b|lines?\b)", "contour "), (r"\bpiece ?(?:wise|ways|wife|wives)\b", "piecewise"),
     (r"\b(?:para metric|parametrics?|perimetric|barometric|pair of metric) (?=curves?|equations?)", "parametric "), (r"\b(?:boundry|boundries|bound rees)\b", "boundaries"),
     (r"^(?:jade|shape|shaved?|shades) (?=between|above|below|within|the)", "shade "), (r"\b(?:buying,? )?no meal distribution\b", "binomial distribution"), (r"\bquartel(s?)\b|\bquarter aisle(s?)\b", lambda m: "quartile" + (m[1] or m[2] or "")),
+    (r"\b(?:pas[ck]o'?s?|pascal'?s?|paschal'?s?|rascal'?s?|pasqual'?s?|haskell'?s?) triangles?\b", "pascal's triangle"), (r"\bho(?:key|ki|kie|ckie|cky|ckey) stick\b", "hockey stick"),
+    (r"^(?:(?:bine?|bion|by|buy),? )?(?:no ?meal|nom[ie]+al|noemiel|gnomial|nominal) (?:theorem|theorum|serum|expansion)\b", "binomial theorem"),
+    (r"\bpass(?:es)? (?=(?:on|across|through) an? .*grid\b)", "paths "), (r"^(?:a|ate) queens?$", "8 queens"), (r"\b(?:vintage or|in teacher|interior|inter jer) partitions?\b", "integer partitions"),
+    (r"\b(?:the arrangements|deranged ?ments?|the rangements|de-?rangements?)$", "derangements"), (r"\b(?:tower|towers|power) of (?:hanoy|annoy|hanoi|han oi|a noise?|hannoy|hannah)\b", "tower of hanoi"),
+    (r"\b(?:catalina|catalan|catalonia|catalog|cattle in|cat alan) numbers\b", "catalan numbers"), (r"\bpigeon[ -]hole\b", "pigeonhole"), (r"\bsterling numbers\b", "stirling numbers"), (r"\b(\d+), (choose|factorial)\b", r"\1 \2"),
+    (r"^(?:at|had|got|ed|and at) (?=(?:another|(?:one|two|three|\d+) more)\b)", "add "), (r"^ed (?=[a-z]{3,}s$)", "add "), (r"^(?:at|had) (?=[a-z] (?:squared|cubed|to the)\b|(?:co)?sine?\b)", "add "), (r"^had (?=-?\d)", "add "),
+    (r"^(add|remove|delete)((?: (?:a|an|another|one|two|three|\d+|more|the|last|first|second|third|fourth|fifth|new))+) sec(s?)\b", r"\1\2 set\3"), (r"^((?:save|open|load)\b.*?) (?:less than|lessen|less in|listen) (?=one|two|three|four|five|six|seven|eight|nine|ten|\d)", r"\1 lesson "),
+    (r"\b(new|next|another|previous|last|first|second|third|this|the) (?:tap|tabs|tam)$", r"\1 tab"), (r"^(?:re-?open|bring back) the close tab$", "reopen the closed tab"),
 ]
 
 

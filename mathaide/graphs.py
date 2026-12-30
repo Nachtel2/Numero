@@ -23,7 +23,7 @@ PI = sp.pi
 
 XY, SPACE = {"x": x, "y": y}, {"x": x, "y": y, "z": z}
 COMPLEX = {"z": w, "i": sp.I, "conj": sp.conjugate, "conjugate": sp.conjugate}
-MOST_CURVES = 6
+MOST_CURVES = 8
 
 
 class GraphError(ValueError):
@@ -254,10 +254,11 @@ def read_fractal(r: Reader):
     return "fractal", params
 
 
-SET_WORDS = r"\bvenn\b|\b[23] sets\b|[∪∩]|\bunion\b(?= of| [abc]\b|\W*$)|^\W*(?:show |shade |draw )?[abc] (?:-|and not|and|or|without) [abc]\W*$|\bintersect(?:ion|s)?\b|\bsymmetric difference\b|\bcomplement\b|\bset difference\b|\bdisjoint\b"
+SET_WORDS = r"\bvenn\b|\b\d+ sets\b|[∪∩]|\bunion\b(?= of| [a-e]\b|\W*$)|^\W*(?:show |shade |draw )?[a-e] (?:-|and not|and|or|without) [a-e]\W*$|\bintersect(?:ion|s)?\b|\bsymmetric difference\b|\bcomplement\b|\bset difference\b|\bdisjoint\b"
 OPERATIONS = [
     (r"neither\b.*|outside (?:both|all|everything|the circles)|nothing", "neither"), (r"(?:exactly|just|only) 1(?: of them| set)?|1 but not both|either.* but not both|symmetric difference|exclusive or|xor|not both", "one"),
-    (r"(?:exactly|just|only) 2(?: of them| sets)?", "two"), (r"in all 3|all 3(?: sets| circles)?|everything in common", "all"),
+    (r"(?:exactly|just|only) 2(?: of them| sets)?", "two"), (r"(?:exactly|just|only) 3(?: of them| sets)?", "three"), (r"(?:exactly|just|only) 4(?: of them| sets)?", "four"),
+    (r"in all [2-5]|all [2-5](?: sets| circles)?|everything in common", "all"),
     (r"union|either|everything|at least 1", "any"), (r"intersections?|overlap|both|in common|middle", "all"),
 ]
 
@@ -267,25 +268,24 @@ def read_venn(r: Reader):
         return None
     params: dict = {}
     s = re.sub(r"\b(?:venn )?diagrams?\b|\bvenn\b", " , ", r.s)
-    if re.search(r"\b(?:3|three)[- ](?:sets?|circles?|way)\b", s):
-        params["sets"] = ["A", "B", "C"]
-        s = re.sub(r"\b(?:3|three)[- ](?:sets?|circles?|way)\b", " ", s)
-    elif re.search(r"\b2[- ](?:sets?|circles?|way)\b", s):
-        params["sets"] = ["A", "B"]
-        s = re.sub(r"\b2[- ](?:sets?|circles?|way)\b", " ", s)
+    if m := re.search(r"\b(\d+)[- ](?:sets?|circles?|way)\b", s):
+        if not 2 <= int(m[1]) <= 5:
+            raise GraphError("I can draw Venn diagrams of 2 to 5 sets.")
+        params["sets"] = list("ABCDE"[:int(m[1])])
+        s = s.replace(m[0], " ")
     s = s.replace("∪", " union ").replace("∩", " intersect ")
-    letters = re.findall(r"(?<![a-z'])([abc])(?![a-z'])", re.sub(r"\ba (?=(?:venn|diagram|union|set)\b)", " ", s) if not re.search(r"\b[bc]\b", s) else s)
+    letters = re.findall(r"(?<![a-z'])([a-e])(?![a-z'])", re.sub(r"\ba (?=(?:venn|diagram|union|set)\b)", " ", s) if not re.search(r"\b[b-e]\b", s) else s)
     if "venn" in r.s and not re.search(SET_WORDS.replace(r"\bvenn\b|", "") + r"|\bnot\b|\bonly\b|\bboth\b|\bneither\b|\bminus\b", s) and (m := re.search(r"\b(?:of|for|with|between|comparing|showing|about|sets?|,)\s+((?!,)[a-z][\w' ]*?(?:,| and | vs | versus ).+)", s)):
         names = [re.sub(r"^(?:the|a|an|sets?|circles?|labell?ed) ", "", n.strip()) for n in re.split(r",\s*(?:and )?|\band\b|\bvs\b|\bversus\b", m[1]) if n.strip()]
-        if len(names) > 3:
-            raise GraphError("I can draw Venn diagrams of 2 or 3 sets.")
-        if len(names) >= 2 and not set(names) <= set("abc"):
+        if len(names) > 5:
+            raise GraphError("I can draw Venn diagrams of 2 to 5 sets.")
+        if len(names) >= 2 and (not set(names) <= set("abcde") or names == list("abcde"[:len(names)])):
             params["sets"] = [n[:1].upper() + n[1:] for n in names]
             return "venn", params
-    if len(set(letters)) >= 2 or "c" in letters or (letters and re.search(r"\b(?:only|just|not|complement)\b", s)):
-        if "c" in letters:
-            params.setdefault("sets", ["A", "B", "C"])
-        params["region"] = " ".join(re.findall(r"(?<![a-z'])[abc](?![a-z'])|\band\b|\bor\b|\bnot\b|\bonly\b|\bjust\b|\bunion\b|\bintersect(?:ion|s|ed)?\b|\bminus\b|(?<!\w)-|\bwithout\b|\bcomplement\b|\bsymmetric difference\b|\bdifference\b|\bneither\b|\bnor\b|\bboth\b|[()]", s))
+    if len(set(letters)) >= 2 or set(letters) & set("cde") or (letters and re.search(r"\b(?:only|just|not|complement)\b", s)):
+        if letters_in(" ".join(letters)) > 2:
+            params.setdefault("sets", list("ABCDE"[:letters_in(" ".join(letters))]))
+        params["region"] = " ".join(re.findall(r"(?<![a-z'])[a-e](?![a-z'])|\band\b|\bor\b|\bnot\b|\bonly\b|\bjust\b|\bunion\b|\bintersect(?:ion|s|ed)?\b|\bminus\b|(?<!\w)-|\bwithout\b|\bcomplement\b|\bsymmetric difference\b|\bdifference\b|\bneither\b|\bnor\b|\bboth\b|[()]", s))
     else:
         for words, name in OPERATIONS:
             if re.search(rf"\b(?:{words})", s):
@@ -294,25 +294,33 @@ def read_venn(r: Reader):
     return "venn", params
 
 
+def letters_in(said: str) -> int:
+    """How many sets a phrase needs: 3 for "a and c"."""
+    return max(("abcde".index(c) + 1 for c in re.findall(r"(?<![a-z'])[a-e](?![a-z'])", said.lower())), default=0)
+
+
 def region_of(said: str, count: int) -> Callable:
-    """Which parts of the diagram a phrase means, as a test of (in a, in b, in c)."""
-    simple = {"neither": lambda *s: not any(s), "one": lambda *s: sum(s) == 1, "two": lambda *s: sum(s) == 2, "all": lambda *s: all(s), "any": lambda *s: any(s)}
+    """Which parts of the diagram a phrase means, as a test of (in a, in b, in c...)."""
+    simple = {"neither": lambda *s: not any(s), "one": lambda *s: sum(s) == 1, "two": lambda *s: sum(s) == 2, "three": lambda *s: sum(s) == 3, "four": lambda *s: sum(s) == 4,
+              "all": lambda *s: all(s), "any": lambda *s: any(s)}
     if said in simple:
         return simple[said]
-    s = re.sub(r"\b(?:only|just) ([abc])\b(?! (?:and|or))|\b([abc]) only\b", lambda m: "( " + " and ".join([m[1] or m[2], *(f"not {c}" for c in "abc"[:count] if c != (m[1] or m[2]))]) + " )", said)
-    s = re.sub(r"\bneither ([abc]) (?:n?or|and) ([abc])", r"not ( \1 or \2 )", s)
-    s = re.sub(r"\b(?:union|intersect(?:ion|s|ed)?|symmetric difference|difference)\b(?: of)? ([abc]) (?:and|or) ([abc])",
+    letters, one = "abcde"[:count], "([a-e])"
+    s = re.sub(rf"\b(?:only|just) {one}\b(?! (?:and|or))|\b{one} only\b", lambda m: "( " + " and ".join([m[1] or m[2], *(f"not {c}" for c in letters if c != (m[1] or m[2]))]) + " )", said)
+    s = re.sub(rf"\b(?:only|just) ((?:{one},? (?:and )?)+{one})$", lambda m: "( " + " and ".join(c if c in re.findall(r"\b[a-e]\b", m[1]) else f"not {c}" for c in letters) + " )", s)
+    s = re.sub(rf"\bneither {one} (?:n?or|and) {one}", r"not ( \1 or \2 )", s)
+    s = re.sub(rf"\b(?:union|intersect(?:ion|s|ed)?|symmetric difference|difference)\b(?: of)? {one} (?:and|or) {one}",
                lambda m: f"{m[1]} {'or' if m[0].startswith('union') else 'and' if m[0].startswith('inter') else '^' if m[0].startswith('sym') else 'minus'} {m[2]}", s)
-    s = re.sub(r"\bcomplement\b(?: of)? (\( .*? \)|[abc])", r"not \1", s)
-    s = re.sub(r"([abc]) complement\b", r"not \1", s)
+    s = re.sub(r"\bcomplement\b(?: of)? (\( .*? \)|\b[a-e]\b)", r"not \1", s)
+    s = re.sub(r"\b([a-e]) complement\b", r"not \1", s)
     s = re.sub(r"\bunion\b", "or", re.sub(r"\bintersect(?:ion|s|ed)?\b", "and", s))
-    s = re.sub(r"\bsymmetric difference\b", "^", re.sub(r"\b(?:minus|without|difference)\b|-|(?<=[abc]) not\b", "and not", s))
+    s = re.sub(r"\bsymmetric difference\b", "^", re.sub(r"\b(?:minus|without|difference)\b|-|(?<=\b[a-e]) not\b", "and not", s))
     s = re.sub(r"\b(?:both|only|just)\b", " ", s).replace("and and", "and")
-    if re.search(r"[^abcnotdr^() ]", s):
+    if re.sub(r"\b(?:[a-e]|and|or|not)\b|[\^() ]", "", s):
         raise GraphError("I couldn't tell which part of the diagram you mean. Try: a intersect b")
     try:
         code = compile(s.strip(), "<region>", "eval")
-        run = lambda *sets: bool(eval(code, {"__builtins__": {}}, dict(zip("abc", sets))))  # noqa: E731, S307 - only a, b, c, and, or, not, ^ and brackets
+        run = lambda *sets: bool(eval(code, {"__builtins__": {}}, dict(zip("abcde", sets))))  # noqa: E731, S307 - only a to e, and, or, not, ^ and brackets
         run(*[True] * count)
     except Exception as problem:
         raise GraphError("I couldn't tell which part of the diagram you mean. Try: a intersect b") from problem
@@ -457,7 +465,7 @@ def read_space(r: Reader):
 
 def read_flat(r: Reader):
     """Parametric and polar curves."""
-    polar = re.search(r"\bpolar\b|\bpetals?\b|(?<![a-z])r(?: ?\( ?theta ?\))? ?(?:\^ ?2 ?)?= ?.*theta", r.s)
+    polar = re.search(r"\bpolar\b|\bpetals?\b|(?<![a-z])r(?: ?\( ?theta ?\))? ?(?:\^ ?2 ?)?= ?(?:.*theta|[^,]*(?<![a-z])[tx](?![a-z]))", r.s)
     if m := re.search(r"\brose\b|\bpetals?\b", r.s):
         found = re.search(r"\b(\d+)[- ]?(?:petals?|petall?ed|leaf|leaved)", r.s)
         petals = int(found[1]) if found else 5

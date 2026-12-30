@@ -158,7 +158,7 @@ def test_asking_with_sizes(stage, said, sizes):
 
 @pytest.mark.parametrize("said, why", [
     ("a circle with radius 3 inside a square with side 4", "at most 2"), ("a circle inside a cube", "mix"), ("a sphere inside a torus", "nothing fits"),
-    ("a circle inside a square inside a triangle", "nested"), ("a circle, a square, a triangle and a hexagon", "up to 3"), ("5 circles and a square", "up to 3")])
+    ("a circle inside a square inside a triangle", "nested"), ("a circle, a square, a triangle, a hexagon, a pentagon and an octagon", "up to 5"), ("6 circles and a square", "up to 5")])
 def test_impossible_groups_say_why(stage, said, why):
     assert say(stage, said) is None and why in stage.message
 

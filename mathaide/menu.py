@@ -11,6 +11,7 @@ import numpy as np
 
 from mathaide import style
 from mathaide.ink import TOP
+from mathaide.panels import GRAPHS as BUTTON
 from mathaide.pieces import Fill, Stroke, corners, rectangle, text
 
 COLUMNS = [
@@ -29,10 +30,13 @@ COLUMNS = [
                      ("Box plot", "box plot of 1 2 3 4 20"), ("Scatter plot", "strong negative correlation"), ("Mean and median", "mean of 3, 5 and 10"), ("Standard deviation", "standard deviation between x^n points"),
                      ("Normal distribution", "the 68 95 99.7 rule"), ("Binomial distribution", "at least 7 heads in 10 flips"), ("Central limit theorem", "roll two dice"),
                      ("Confidence interval", "95% confidence interval"), ("Hypothesis test", "hypothesis test with z = 2.1"), ("Bayes' theorem", "bayes theorem")])],
+    [("Picking and arranging", [("Permutations", "arrange 3 of 5 books"), ("Combinations", "52 choose 5"), ("Factorial", "5 factorial"), ("Subsets", "subsets of 5 things"), ("Letters of a word", "arrange the letters in mississippi"), ("Round a table", "necklaces with 6 beads"),
+                   ("Derangements", "derangements of 5 hats"), ("Counting tree", "tree diagram of 3 shirts, 2 trousers and 4 hats"), ("Pascal's triangle", "pascal's triangle with 32 rows, only odd"), ("Binomial theorem", "expand (x + y)^5"),
+                   ("Splitting into groups", "split 5 people into 2 groups"), ("Number partitions", "partitions of 8 into odd parts"), ("Making change", "change for 50 cents")])],
+    [("Counting problems", [("Stars and bars", "share 7 identical sweets among 3 children"), ("Paths on a grid", "paths on a 6 by 4 grid"), ("Catalan numbers", "triangulations of a hexagon"), ("Squares and dominoes", "ways to climb 6 stairs"), ("Inclusion and exclusion", "divisible by 2, 3 or 5 up to 100"), ("Pigeonhole principle", "13 pigeons in 12 holes"), ("Handshakes", "handshakes between 10 people"),
+                   ("Birthday problem", "birthday problem with 30 people"), ("Poker hands", "how many flushes are there in poker"), ("Queens puzzle", "8 queens"), ("Tower of Hanoi", "tower of hanoi with 5 disks")])],
 ]
-BUTTON = (style.PLOT[0], style.PLOT[0] + 0.62, style.TITLE_Y - 0.11, style.TITLE_Y + 0.29)  # left, right, bottom, top
-TITLE_LEFT = BUTTON[1] + 0.2   # where titles start when the button is there
-WIDTH, ROW, PAD = 2.55, 0.285, 0.22
+WIDTH, ROW, PAD = 2.27, 0.285, 0.2
 
 THING = r"(?:(?:menu|list|options|choices|dropdown|drop down|catalogue|catalog|index)(?: of (?:everything|graphs|visuals|options|things)(?: (?:i|you|we) can (?:ask(?: for)?|graph|draw|show|do))?)?)"
 OPEN = rf"(?:(?:show|open|give|bring up|pull up|display|drop down)(?: me| us)? )?(?:the |a |your )?{THING}|(?:help|(?:show me |tell me |list )?(?:what|everything|all) (?:else )?(?:can )?(?:you|i|we)(?: can)? (?:do|show|ask|graph|draw|plot|make)(?: me| for| you)*(?: to (?:graph|draw|show|plot))?)"
@@ -51,7 +55,8 @@ class Menu:
     def __init__(self):
         self.open, self.over = False, None
         left, right, bottom, top = BUTTON
-        self.button = [Fill(style.PANEL).draw(rectangle(*BUTTON)), Stroke(style.INK, 2.5)]
+        self.button = [Fill(style.AXIS), Stroke(style.INK, 2.5), Fill(style.INK).draw(text("Graphs", (left + 0.4, bottom + 0.1), 0.2))]
+        left = style.PLOT[0]
         self.places: dict[str, tuple] = {}
         self.examples: dict[str, str] = {}
         lines, names, x, lowest = [], [], left + PAD, bottom
@@ -80,8 +85,8 @@ class Menu:
     def draw(self):
         left, right, bottom, top = BUTTON
         y = (bottom + top) / 2
-        tip = 0.04 if self.open else -0.04
-        self.button[1].draw(*(corners([(left + 0.12, y + k * 0.085), (left + 0.34, y + k * 0.085)]) for k in (-1, 0, 1)), corners([(right - 0.19, y - tip), (right - 0.13, y + tip), (right - 0.07, y - tip)]))
+        self.button[0].draw(*([rectangle(*BUTTON)] if self.open else []))
+        self.button[1].draw(*(corners([(left + 0.12, y + k * 0.065), (left + 0.29, y + k * 0.065)]) for k in (-1, 0, 1)))
         self.panel[2].draw(*([rectangle(*self.places[self.over])] if self.over else []))
         said = f"for example:  {self.examples[self.over]}" if self.over else "click one, or say its name"
         self.panel[5].draw(text(said, (self.box[0] + PAD, self.box[2] + 0.2), 0.2, max_width=self.box[1] - self.box[0] - 2 * PAD))

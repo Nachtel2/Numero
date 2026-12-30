@@ -30,6 +30,11 @@ class Visual:
     formula_size = 0.36
     animated = False  # True redraws every frame, for things that never sit still
 
+    def __new__(cls, params: dict):
+        self = super().__new__(cls)
+        self.made_from = dict(params)
+        return self
+
     def __init__(self, params: dict):
         self.plane = Plane()
         self.controls: list = []
@@ -43,7 +48,6 @@ class Visual:
         self.solids: list = []  # pieces in 3D space rather than flat on the screen
 
         self.heading = Fill(style.INK)
-        self.title_left = style.PLOT[0]  # further in when the menu button is there
         self.formula_main = Fill(style.MAIN)
         self.formula_built = Fill(style.ACCENT)
         self.notes = Fill(style.MUTED)
@@ -73,6 +77,19 @@ class Visual:
         """Settings a rebuilt version keeps unless the request changes them."""
         return {}
 
+    def remake(self) -> dict:
+        """The settings that make this visual again; its snapshot says the rest. For saving."""
+        return self.made_from
+
+    def points_to_keep(self) -> list:
+        """Gliding values besides the controls and `eased` that a save has to hold."""
+        return []
+
+    def grown(self, request: str) -> tuple[dict, str] | None:
+        """For "add another set" and "remove the last one": (the settings of the new version, a note),
+        or None if the request isn't about that. See growing.py."""
+        return None
+
     def formulas(self) -> tuple:
         """Two pieces of maths for the top line: LaTeX, or lists mixing in matrices."""
         return "", ""
@@ -99,7 +116,7 @@ class Visual:
     def accept(self, params: dict, *allowed: str):
         extra = set(params) - set(allowed) - {"function"}
         if extra:
-            raise RequestError(f"This visual doesn't have {SETTABLE[sorted(extra)[0]]} to set.")
+            raise RequestError(f"This visual doesn't have {SETTABLE.get(sorted(extra)[0], "that")} to set.")
 
     def step(self, dt: float):
         moving = [control.step(dt) for control in self.controls]
@@ -123,16 +140,23 @@ class Visual:
         if self._written == (main, built, lines):  # typesetting is the slowest part
             return
         self._written = (main, built, lines)
-        self.heading.draw(text(self.title, (self.title_left, style.TITLE_Y), 0.32, max_width=style.PLOT[0] + 4.5 - self.title_left))
+        self.heading.draw(text(self.title, (style.PLOT[0], style.TITLE_Y), 0.32, max_width=4.5))
         after_main = self._formula(self.formula_main, main, style.PLOT[0], 4.6)
         left = after_main + 0.55 if main else after_main
         self._formula(self.formula_built, built, left, style.SIDE[1] - left)
+        step = min(0.34, (self.notes_top + 3.9) / max(len(lines), 1))  # all of them on the screen
         self.notes.draw(*(
-            text(line, (style.SIDE[0], self.notes_top - 0.36 * (i + 1)), 0.23, max_width=3.1)
+            text(line, (style.SIDE[0], self.notes_top - step * (i + 1)), 0.23, max_width=3.1)
             for i, line in enumerate(lines)))
 
     def _formula(self, mobject, maths, left, room) -> float:
         points = formula(maths, (left, style.FORMULA_Y), self.formula_size, max_width=room)
+        if len(points):  # columns of numbers are tall: keep them between the title and the tabs
+            low, high = style.TABS[3] + 0.06, style.TITLE_Y - 0.1
+            points = points.copy()
+            shrink = min(1.0, (high - low) / max(np.ptp(points[:, 1]), 1e-9))
+            points[:, :2] = [left, 0] + (points[:, :2] - [left, 0]) * shrink
+            points[:, 1] += np.clip(0.0, low - points[:, 1].min(), high - points[:, 1].max()) if shrink == 1 else low - points[:, 1].min()
         mobject.draw(points)
         return float(points[:, 0].max()) if len(points) else left
 
@@ -230,6 +254,12 @@ class Plot(Adjustable, Visual):
     def setup(self, params: dict):
         self.accept(params, "at", "interval")
         self.frame(params.get("at", 0.0), params.get("interval"))
+
+    def grown(self, request):
+        if self.kind != "plot":
+            return None
+        from mathaide.visuals.curves import grown_functions
+        return grown_functions(self, request, [self.f.expr])
 
     def update(self, params: dict):
         self.accept(params, "interval")

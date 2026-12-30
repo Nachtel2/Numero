@@ -8,6 +8,7 @@ import sympy as sp
 from mathaide import style
 from mathaide.analysis import x
 from mathaide.graphs import Many, latex, y
+from mathaide.growing import LIMITS, RULES, colour_index, keep_all_but, read_change, read_function, read_relations, room_for
 from mathaide.knobs import Knob
 from mathaide.pieces import Choice, EasedPoint, Fill, Slider, Stroke, circle, corners, text, text_width, tick_label, ticks
 from mathaide.request import RequestError
@@ -81,6 +82,35 @@ class Implicit(Graph):
         self.drawn = None
         self.plane.look_at(params.get("interval") or self.suitable())
 
+    def grown(self, request):
+        change = read_change(request, r"(?:equations?|curves?|inequalit(?:y|ies)|relations?|conditions?|graphs?|functions?|regions?)")
+        if change is None:
+            return None
+        rules = [(e, op, self.level.target if self.level else c) for e, op, c in self.rules]
+        if change.verb == "count" or not change.rest and not change.named:
+            return None
+        if change.verb == "remove":
+            i = change.nth
+            if change.rest and (i := colour_index(change.rest, len(rules))) is None:
+                gone = read_relations(change.rest)
+                if gone is None:
+                    return None
+                e, op, c = gone[0]
+                i = next((k for k, (f, sign, d) in enumerate(rules) if sign == op and sp.simplify((f - d) - (e - c)) == 0), None)
+                if i is None:
+                    raise RequestError("That one isn't here.")
+            return {"relations": keep_all_but(rules, i, 1, "of them")}, "one removed"
+        if change.rest:
+            f = read_function(change.rest)
+            new = [(y - f, "=", 0.0)] if f is not None else read_relations(change.rest)
+            if new is None:
+                return None
+        else:
+            spare = [read_relations(one)[0] for one in (LIMITS if self.regions else RULES)]
+            new = [one for one in spare if one not in rules][:change.many]
+        room_for(len(rules), len(new), 6, "equations")
+        return {"relations": [*rules, *new]}, f"{len(rules) + len(new)} together"
+
     @staticmethod
     def simplest(e, c):
         """Without squared factors, which touch zero but never cross it."""
@@ -105,7 +135,11 @@ class Implicit(Graph):
             self.plane.look_at((-half, half))
             xs, ys = lattice(self.plane)
             lines = [line for f, c in zip(self.sides, self.levels()) for line in level_lines(f, xs, ys, f(*np.meshgrid(xs, ys)), c)]
-            if lines and not self.regions:
+            if self.regions:  # wide enough to see the edge of every part of it
+                if half >= 6 and all(level_lines(f, xs, ys, f(*np.meshgrid(xs, ys)), c) for f, c in zip(self.sides, self.levels())):
+                    return -half, half
+                continue
+            if lines:
                 points = np.concatenate(lines)
                 size = max(np.abs(points[:, 0]).max() / half, np.abs(points[:, 1]).max() / self.plane.y1)
                 if size < 0.9 and size > 0.25:

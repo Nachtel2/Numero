@@ -19,10 +19,12 @@ from mathaide.analysis import x
 from mathaide.graphs import MOST_CURVES, y
 from mathaide.ink import Ink, Toolbar, read_tool
 from mathaide.knobs import apply_knobs
-from mathaide.menu import TITLE_LEFT, Menu, read_menu
+from mathaide.menu import Menu, read_menu
 from mathaide.marks import Editor, Marks, read, split
 from mathaide.system import SYSTEM, monitor_scale, pick_monitor, window_size
 from mathaide.examples import matrix_examples
+from mathaide.saving import carry_marks, encode_marks, settle_view
+from mathaide.tabs import Blank, Tabs
 from mathaide.visuals import VISUALS, examples_for, visual_for
 
 log = logging.getLogger(__name__)
@@ -33,7 +35,8 @@ HINT = "debug: type a request, e.g.  show me a taylor series"
 KEY_BACKSPACE, KEY_ENTER, KEY_ESCAPE = 0xFF08, 0xFF0D, 0xFF1B
 KEY_KEYPAD_ENTER, KEY_F2, KEY_F3, KEY_F4 = 0xFF8D, 0xFFBF, 0xFFC0, 0xFFC1
 KEY_UP, KEY_DOWN = 0xFF52, 0xFF54
-MOD_CTRL = 2 | 64  # or Command, on a Mac
+KEY_TAB = 0xFF09
+MOD_SHIFT, MOD_CTRL = 1, 2 | 64  # or Command, on a Mac
 LISTEN_KEY = "Command+L" if SYSTEM == "macos" else "F2"
 
 UNDO = r"\W*(?:please )?(?:undo|go back|take that back|never ?mind)(?: that| it| please)*\W*"
@@ -87,13 +90,6 @@ class StageWindow(Window):
             self.scene.on_text(typed)
 
 
-class Blank:
-    """What marks are kept on before there is a visual."""
-
-    def __init__(self):
-        self.ink, self.past = Ink(), []
-
-
 class Before:
     """How the marks were, in a visual's history of what "undo" goes back to."""
 
@@ -107,7 +103,7 @@ class Before:
             visual.markup.restore(self.marks)
 
 
-class Stage(Scene):
+class Stage(Tabs, Scene):
     default_camera_config = dict(background_color=style.BACKGROUND)
     listener = None  # what F2 mutes
     debug = False  # show a text box standing in for voice input
@@ -145,6 +141,7 @@ class Stage(Scene):
         self.menu = Menu()
         if self.window:
             self.add(*self.menu.mobjects)
+        self.setup_tabs()
         self.draw_prompt()
         self.sync()
 
@@ -161,9 +158,13 @@ class Stage(Scene):
     def handle(self, request: str, spoken: bool = False):
         try:
             wanted = read_menu(request) if self.window else None
-            if wanted is None:
-                self.apply(request)
+            if wanted is not None or not self.handle_tabs(request):
+                self.dismiss()
+                if wanted is None:
+                    self.apply(request)
+                    self.touch()
             self.show_menu(bool(wanted))  # anything else that worked is worth seeing
+            self.bar.show(None)
             self.message = ""
         except NotUnderstood as problem:
             self.message = "" if spoken else str(problem)  # people say other things too
@@ -255,6 +256,11 @@ class Stage(Scene):
     def apply(self, request: str):
         if self.undo_mark(request):
             return
+        if grown := self.visual.grown(request) if self.visual else None:
+            params, note = grown
+            self.regrow(params.pop("kind", self.visual.kind), params)
+            self.report(request, [note])
+            return
         if tool := read_tool(request):
             wiped = tool[0] == "clear" and not self.board.ink.lines
             self.use_tool(*tool)
@@ -295,6 +301,10 @@ class Stage(Scene):
             params = {"functions": [*shown, *params["more"]]}
             if len(params["functions"]) > MOST_CURVES:
                 raise RequestError(f"I can plot up to {MOST_CURVES} functions together.")
+            if len(shown) and current.kind in ("plot", "several"):
+                self.chosen = True
+                self.regrow(kind, params | ({"show": current.show.value} if current.kind == "several" else {}))
+                return
             if len(params["functions"]) == 1:
                 kind, params = "plot", {"function": params["functions"][0]}
         same = current is not None and kind == current.kind
@@ -487,15 +497,38 @@ class Stage(Scene):
             self.remove(*self.visual.mobjects)
             if not again:
                 self.earlier = [*self.earlier[-9:], self.visual]
+        self.visual, self.dragging = visual, None
+        self.prepare(visual, again)
+        visual.step(0.0)
+        self.put_on_scene(visual)
+        self.sync()
+
+    def regrow(self, kind, params):
+        """A bigger or smaller version of what's on screen, with everything drawn on it and the same view."""
+        old = self.visual
+        self.show_visual(visual_for(kind, params)(params))
+        self.carry_drawings(old)
+
+    def carry_drawings(self, old):
+        new = self.visual
+        if type(new) is type(old) or old.plane.__class__ is new.plane.__class__ and {old.kind, new.kind} <= {"plot", "several", "implicit"}:
+            if old.plane.remember() != old.first_view:
+                new.plane.restore(old.plane.remember())
+                settle_view(new.plane)
+        new.ink.lines, new.ink.changed = list(old.ink.lines), True
+        carry_marks(new, encode_marks(old))
+        new.dirty = True
+        self.sync()
+
+    def prepare(self, visual, again=False):
+        """What every visual has besides its picture: marks, ink, and what "undo" and "reset" go back to."""
         if not hasattr(visual, "markup"):
             visual.markup, visual.ink = Marks(visual), Ink(visual.plane)
-        self.visual, self.dragging = visual, None
         visual.first_view = visual.plane.remember()
         if hasattr(visual, "snapshot") and not again:
             visual.past, visual.at_first = [], visual.snapshot()
-        if self.window:
-            visual.title_left, visual._written = TITLE_LEFT, None
-        visual.step(0.0)
+
+    def put_on_scene(self, visual):
         # manim draws equal depths in one blended pass, which muddies overlapping
         # fills; distinct depths keep every piece crisp and in the order listed.
         for depth, piece in enumerate(visual.mobjects):
@@ -503,7 +536,6 @@ class Stage(Scene):
             if not any(piece is solid for solid in visual.solids):
                 piece.fix_in_frame()
         self.add(*visual.mobjects)
-        self.sync()
         self.aim_camera()
 
     def aim_camera(self):
@@ -529,6 +561,7 @@ class Stage(Scene):
             self.aim_camera()
             self.visual.markup.step(dt)
         self.board.ink.step()
+        self.draw_tabs()
         if self.voice != self.voice_shown:
             self.draw_voice()
         before, self.clock = self.clock, self.clock + dt
@@ -573,6 +606,8 @@ class Stage(Scene):
 
     def on_mouse_motion(self, point, d_point):
         self.tools.follow(point)
+        if self.window and self.follow_panels(point):
+            return
         if self.menu.open:
             self.menu.follow(point)
             if self.menu.covers(point):
@@ -583,6 +618,8 @@ class Stage(Scene):
             self.visual.dirty = True
 
     def on_mouse_press(self, point, button, mods):
+        if self.window and self.press_panels(point):
+            return
         if self.window and (self.menu.open or self.menu.covers(point)):
             self.menu.follow(point)
             if self.menu.open and self.menu.over:
@@ -601,6 +638,7 @@ class Stage(Scene):
             return
         self.dragging = self.visual.markup.grab(point)
         if self.dragging:
+            self.touch()
             self.remember()
             return
         self.dragging = self.visual.grab(point)
@@ -609,11 +647,14 @@ class Stage(Scene):
             if self.dragging:
                 self.dragging.drag(point)
                 self.dragging.draw()
-        if self.dragging is None and self.visual.plane.contains(point):
+        if self.dragging is not None:
+            self.touch()
+        elif self.visual.plane.contains(point):
             self.dragging = "plane"
         self.visual.dirty = True
 
     def start_marking(self, point):
+        self.touch()
         ink = self.board.ink
         if self.tools.tool == "marker":
             self.remember()
@@ -643,6 +684,7 @@ class Stage(Scene):
             return
         if self.dragging == "plane":
             self.visual.plane.pan(d_point[0], d_point[1])
+            self.touch()
         else:
             self.dragging.drag(point)
         self.visual.hover = None
@@ -656,18 +698,26 @@ class Stage(Scene):
         self.dragging = None
 
     def on_mouse_scroll(self, point, offset, x_pixel_offset, y_pixel_offset):
+        if self.box.open:
+            self.box.scroll(-int(np.sign(y_pixel_offset)))
+            return
         if self.visual and self.visual.plane.contains(point) and not (self.menu.open and self.menu.covers(point)):
             self.visual.plane.zoom(0.88 ** y_pixel_offset, point)
+            self.touch()
             self.visual.dirty = True
 
     # -- Keyboard ------------------------------------------------------------
 
     def on_text(self, typed: str):
-        if self.debug and typed.isprintable():
+        if self.box.open:
+            self.box.type(typed)
+        elif self.debug and typed.isprintable():
             self.typed += typed
             self.draw_prompt()
 
     def on_key_press(self, symbol, modifiers):
+        if self.window and self.press_key(symbol, modifiers):
+            return
         if symbol == ord("q") and modifiers & MOD_CTRL:
             self.quit_interaction = True
         elif symbol == KEY_F2 or symbol == ord("l") and modifiers & MOD_CTRL:  # a Mac keeps the F keys for itself
@@ -702,6 +752,31 @@ class Stage(Scene):
         else:
             return
         self.draw_prompt()
+
+    def press_key(self, symbol, modifiers) -> bool:
+        """Keys for the box that's open, tabs and files."""
+        held, shift = modifiers & MOD_CTRL, modifiers & MOD_SHIFT
+        if self.box.open and not (held and symbol == ord("q")):
+            if symbol in (KEY_ENTER, KEY_KEYPAD_ENTER) and self.box.buttons:
+                self.answer(self.box.buttons[0][1])
+            elif symbol == KEY_ESCAPE:
+                self.dismiss()
+            elif symbol == KEY_BACKSPACE:
+                self.box.rub(bool(held))
+            elif symbol in (KEY_UP, KEY_DOWN):
+                self.box.scroll(1 if symbol == KEY_DOWN else -1)
+            return True
+        if symbol == KEY_ESCAPE and self.bar.open:
+            self.bar.show(None)
+            return True
+        if symbol == KEY_TAB and held:
+            self.submit("previous tab" if shift else "next tab")
+            return True
+        wanted = {("t", False): "new tab", ("t", True): "reopen tab", ("w", False): "close tab", ("s", False): "save", ("s", True): "save as", ("o", False): "open a file", ("n", False): "new file"}
+        request = wanted.get((chr(symbol).lower(), bool(shift))) if held and 0x20 < symbol < 0x7F else None
+        if request:
+            self.submit(request)
+        return request is not None
 
     def on_key_release(self, symbol, modifiers):
         pass

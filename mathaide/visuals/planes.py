@@ -2,18 +2,21 @@
 from __future__ import annotations
 
 import re
-from itertools import product
+from itertools import combinations, product
 
 import numpy as np
 import sympy as sp
 
 from mathaide import style
 from mathaide.analysis import x
-from mathaide.graphs import OPERATIONS, GraphError, latex, region_of, w
+from mathaide.graphs import OPERATIONS, GraphError, latex, letters_in, region_of, w
+from mathaide.growing import keep_all_but, numbers_in, parsed, read_change, room_for
 from mathaide.knobs import Knob
 from mathaide.manim import Difference, Intersection, Mobject, Union
 from mathaide.pieces import Choice, Eased, EasedPoint, Fill, Slider, Stroke, circle, corners, rectangle, text, text_width, tick_label, ticks
 from mathaide.request import RequestError
+from mathaide.venn import FRAME, LETTERS, SHAPES, holds, label_spots, outline
+from mathaide.venn import MOST as MOST_SETS
 from mathaide.visuals.base import TipHandle
 from mathaide.visuals.graphs import Graph, fit, short
 
@@ -70,6 +73,31 @@ class ComplexMap(Graph):
                 torn = np.abs(np.diff(out)) > 4 * np.abs(self.slope(middle) * np.diff(line)) + 1e-3  # across a branch cut
                 self.images.append((line, out, torn))
         self.plane.look_at(params.get("interval") or (-6.0, 6.0))
+
+    def grown(self, request):
+        if self.map is not None:
+            return None
+        change = read_change(request, r"(?:complex )?(?:numbers?|points?|arrows?|vectors?|values?|roots?)")
+        if change is None or change.verb == "count":
+            return None
+        now, i = [complex(*p.target) for p in self.points], change.nth
+        said = []
+        if change.rest:
+            found = parsed(f"complex numbers {change.rest}")
+            said = found.params.get("numbers") or [] if found and found.kind == "complex" else []
+            if not said:
+                return None
+        elif not change.named:
+            return None
+        if change.verb == "remove":
+            if said and (i := next((k for k, z in enumerate(now) if abs(z - said[0]) < 0.01), None)) is None:
+                raise RequestError(f"{written(said[0])} isn't here.")
+            now = keep_all_but(now, i, 1, "numbers")
+        else:
+            said = said or [z for z in (1 + 2j, -2 + 1j, 2 - 1j, -1 - 2j, 3 + 0j, 0 + 2j, -3 + 2j, 1 - 3j) if z not in now][:change.many]
+            room_for(len(now), len(said), 24, "numbers")
+            now += said
+        return self.asked | {"numbers": now}, f"{len(now)} numbers"
 
     @staticmethod
     def _ready(expr):
@@ -153,7 +181,8 @@ class ComplexMap(Graph):
         if len(self.points) == 1:
             z = complex(*self.points[0].target)
             return [f"size = {short(abs(z), 4)}", f"angle = {np.degrees(np.angle(z)):.1f}°", f"conjugate = ${written(z.conjugate())}$", "", "drag the red dot"]
-        return ["drag a red dot"]
+        total = sum(complex(*p.target) for p in self.points)
+        return [*([f"sum = ${written(total)}$"] if 2 < len(self.points) <= 8 else []), "drag a red dot"]
 
     def knobs(self):
         return [Knob("amount applied", r"\b(?:the )?(?:progress|amount|transformation|function|map)\b", lambda: self.progress.target, lambda v: self.progress.set(v), 0, 1, nudge=0.25)] if self.map is not None else []
@@ -192,6 +221,36 @@ class NumberLine(Graph):
     def reword(self, request: str) -> str:
         """A point on a line needs only one coordinate."""
         return re.sub(r"\b(points? (?:at|on)|(?:mark|label|highlight)) (?:x ?= ?)?(-?\d+(?:\.\d+)?)(?![\d.,]| ?,)", lambda m: f"{'add a point at' if 'point' not in m[1] else m[1]} ({m[2]}, 0)", request)
+
+    def grown(self, request):
+        change = read_change(request, r"(?:numbers?|points?|dots?|values?|inequalit(?:y|ies)|intervals?|parts?|conditions?)")
+        if change is None or change.verb == "count":
+            return None
+        spots, rule = [float(p.target[0]) for p in self.points], self.rule
+        note = "added"
+        if change.verb == "remove":
+            i, value = change.nth, numbers_in(change.rest)
+            if value:
+                if (i := next((k for k, v in enumerate(spots) if abs(v - value[0]) < 1e-6), None)) is None:
+                    raise RequestError(f"There's no point at {short(value[0])}.")
+            elif change.rest or not change.named:
+                return None
+            spots, note = keep_all_but(spots, i, 0 if rule else 1, "points"), "removed"
+        elif new := numbers_in(change.rest):
+            room_for(len(spots), len(new), 12, "points")
+            spots += new
+        elif change.rest:
+            found = parsed(f"number line {change.rest}")
+            if not found or not found.params.get("inequality"):
+                return None
+            rule = [*rule, "or", *found.params["inequality"]] if rule else found.params["inequality"]
+        elif not change.named:
+            return None
+        else:
+            room_for(len(spots), change.many, 12, "points")
+            for _ in range(change.many):
+                spots.append(next(v for v in (0.0, *(s * k for k in range(1, 20) for s in (1.0, -1.0))) if all(abs(v - s) > 0.4 for s in spots)))
+        return ({"inequality": rule} if rule else {}) | ({"points": spots} if spots or not rule else {}), note
 
     def truth(self, values, slack=0.0):
         """Where the inequality holds; `slack` settles what counts as equal."""
@@ -302,26 +361,24 @@ class LineHandle(TipHandle):
 
 
 class Venn(Graph):
-    """Two or three sets, and the parts of them that a phrase picks out."""
+    """Two to five sets, and the parts of them that a phrase picks out."""
     kind = "venn"
     title = "Venn diagram"
     subjects = {"sets", "region"}
     keeps = ("sets", "region")
-    examples = [dict(sets=["A", "B"], region="all"), dict(sets=["A", "B", "C"], region="all"), dict(sets=["A", "B"], region="any"), dict(sets=["A", "B"], region="a minus b"), dict(sets=["A", "B"], region="one")]
-    NAMES = {"all": "in all of them", "any": "in at least one", "one": "in exactly one", "two": "in exactly two", "neither": "in none of them"}
+    examples = [dict(sets=["A", "B"], region="all"), dict(sets=["A", "B", "C"], region="all"), dict(sets=["A", "B"], region="any"), dict(sets=["A", "B"], region="a minus b"), dict(sets=["A", "B"], region="one"), dict(sets=["A", "B", "C", "D"], region="all")]
+    NAMES = {"all": "in all of them", "any": "in at least one", "one": "in exactly one", "two": "in exactly two", "three": "in exactly three", "four": "in exactly four", "neither": "in none of them"}
 
     def setup(self, params):
         self.accept(params, *self.keeps)
-        self.sets = params.get("sets") or (["A", "B", "C"] if " c" in f" {params.get('region', '')}" else ["A", "B"])
+        self.sets = params.get("sets") or list(LETTERS[:max(2, letters_in(params.get("region", "")))])
         n = len(self.sets)
         self.plane.across = self.plane.up = False
         self.plane.look_at((-5.0, 5.0))
-        self.spots = [(-1.1, 0.0), (1.1, 0.0)] if n == 2 else [(-1.0, 0.82), (1.0, 0.82), (0.0, -0.75)]
-        self.radius = 1.9 if n == 2 else 1.35
-        turn = np.linspace(0, 2 * np.pi, 97)
-        shapes = [Fill(style.INK).draw(corners(np.column_stack([cx + self.radius * np.cos(turn), cy + self.radius * np.sin(turn)]))) for cx, cy in self.spots]
-        frame = Fill(style.INK).draw(rectangle(-4.7, 4.7, -2.45, 2.45))
-        # manim cuts the circles into separate pieces, one for each combination of sets.
+        self.spots = SHAPES[n]
+        shapes = [Fill(style.INK).draw(corners(outline(spot))) for spot in self.spots]
+        frame = Fill(style.INK).draw(rectangle(-FRAME[0], FRAME[0], -FRAME[1], FRAME[1]))
+        # manim cuts the outlines into separate pieces, one for each combination of sets.
         self.where, self.outlines = list(product((False, True), repeat=n)), []
         for inside in self.where:
             piece = frame if not any(inside) else shapes[inside.index(True)] if sum(inside) == 1 else Intersection(*(s for s, yes in zip(shapes, inside) if yes))
@@ -350,11 +407,63 @@ class Venn(Graph):
         return {"sets": self.sets, "region": self.asked["region"]}
 
     def needs_rebuild(self, params):
-        return "sets" in params or " c" in f" {params.get('region', '')}" and len(self.sets) == 2
+        return "sets" in params or letters_in(params.get("region", "")) > len(self.sets)
 
     def update(self, params):
         self.accept(params, *self.keeps)
         self.choose_region(params["region"])
+
+    # -- More sets, and fewer --
+
+    def grown(self, request):
+        if m := re.fullmatch(r"\W*(?:please )?(?:rename|call|name|label|change) (?:the )?(?:set |circle )?(.+?) (?:to|as|into) (.+?)\W*|\W*(?:please )?(?:call|name|label) (?:the )?set (\w+) (.+?)\W*", request, re.I):
+            old, new = (m[1], m[2]) if m[1] else (m[3], m[4])
+            if (i := self.which(old)) is not None:
+                return {"sets": [*self.sets[:i], capital(new), *self.sets[i + 1:]], "region": self.asked["region"]}, f"set {LETTERS[i]} is now {capital(new)}"
+            return None
+        change = read_change(request, r"(?:sets?|circles?|groups?|categor(?:y|ies)|ellipses?|ovals?)")
+        if change is None:
+            return None
+        sets = list(self.sets)
+        if change.verb == "count":
+            if not 2 <= change.many <= MOST_SETS:
+                raise RequestError(f"I can draw Venn diagrams of 2 to {MOST_SETS} sets. manim has no way to show every combination of more.")
+            sets = [*sets[:change.many], *(self.spare(sets, k) for k in range(len(sets), change.many))]
+        elif change.verb == "add":
+            names = change.names
+            if not change.named and (not names or any(not re.fullmatch(r"[a-z][\w'-]*(?: [\w'-]+){0,2}", n) for n in names)):
+                return None
+            more = max(change.many, len(names))
+            if len(sets) + more > MOST_SETS:
+                raise RequestError(f"I can draw up to {MOST_SETS} sets: with more, some combinations would have nowhere to go.")
+            for name in names or [None] * more:
+                if name and any(name == s.lower() for s in sets):
+                    raise RequestError(f"{capital(name)} is already there.")
+                sets.append(capital(name) if name else self.spare(sets, len(sets)))
+        else:
+            i = change.nth
+            if change.rest and (i := self.which(change.rest)) is None:
+                if change.named:
+                    raise RequestError(f"There's no set called “{change.rest}” here.")
+                return None
+            if not change.named and not change.rest:
+                return None
+            sets = keep_all_but(sets, i, 2, "sets")
+            if all(s in LETTERS for s in sets):
+                sets = list(LETTERS[:len(sets)])
+        region = self.asked["region"]
+        if letters_in(region) and (change.verb == "remove" or letters_in(region) > len(sets)):
+            region = "all"  # the letters may mean other sets now
+        return {"sets": sets, "region": region}, " | ".join(sets)
+
+    @staticmethod
+    def spare(sets, k) -> str:
+        return next(letter for letter in LETTERS[k:] + LETTERS if letter not in sets)
+
+    def which(self, said: str) -> int | None:
+        said = re.sub(r"^(?:the |set |circle )+", "", said.lower().strip())
+        names = [s.lower() for s in self.sets]
+        return names.index(said) if said in names else LETTERS.lower().index(said) if len(said) == 1 and said in LETTERS.lower()[:len(names)] else None
 
     def chosen(self) -> tuple:
         return tuple(bool(glow.target) for glow in self.glow)
@@ -370,54 +479,56 @@ class Venn(Graph):
 
     def redraw(self):
         plane = self.plane
-        for fill, glow, outline in zip(self.fills, self.glow, self.outlines):
+        for fill, glow, shape in zip(self.fills, self.glow, self.outlines):
             fill.set_fill(opacity=0.6 * glow.value * self.reveal)
-            points = np.zeros_like(outline)
-            points[:, :2] = plane.to_screen(*outline[:, :2].T)
+            points = np.zeros_like(shape)
+            points[:, :2] = plane.to_screen(*shape[:, :2].T)
             fill.set_points(points if glow.value > 0.01 else points[:0])
-        turn = np.linspace(0, 2 * np.pi * max(self.reveal, 0.02), 97)
-        for k, (rim, words, (cx, cy)) in enumerate(zip(self.rims, self.words, self.spots)):
-            rim.draw(*plane.path(cx + self.radius * np.cos(turn), cy + self.radius * np.sin(turn)))
-            way = np.array([-0.75, 0.75] if k == 0 else [0.75, 0.75] if k == 1 else [0.0, -1.0])
-            spot = plane.to_screen(*(np.array([cx, cy]) + way * (self.radius + 0.12)))[0] + ([0, -0.2] if k == 2 else [0, 0])
-            words.draw(text(self.sets[k].replace("$", ""), spot, 0.32, ("right", "left", "center")[k], max_width=2.6))
-        self.frame_line.draw(*plane.path(*np.array([(-4.7, -2.45), (4.7, -2.45), (4.7, 2.45), (-4.7, 2.45), (-4.7, -2.45)]).T))
+        for rim, words, name, spot, (x, y, side) in zip(self.rims, self.words, self.sets, self.spots, label_spots(len(self.sets))):
+            rim.draw(*plane.path(*outline(spot, part=max(self.reveal, 0.02)).T))
+            at = plane.to_screen(x, y)[0]
+            room = (at[0] - plane.left if side == "right" else plane.right - at[0]) - 0.1
+            words.draw(text(name.replace("$", ""), at - [0, 0.1], 0.32 if len(self.sets) < 4 else 0.27, side, max_width=min(2.6, room)))
+        self.frame_line.draw(*plane.path(*np.array([(-1, -1), (1, -1), (1, 1), (-1, 1), (-1, -1)]).T * np.array(FRAME)[:, None]))
 
     def grab(self, point):
         """Clicking a part switches it on or off."""
         at = self.plane.to_maths(point)
-        if not self.plane.contains(point) or abs(at[0]) > 4.7 or abs(at[1]) > 2.45:
+        if not self.plane.contains(point) or abs(at[0]) > FRAME[0] or abs(at[1]) > FRAME[1]:
             return None
-        inside = tuple(np.hypot(at[0] - cx, at[1] - cy) < self.radius for cx, cy in self.spots)
-        glow = self.glow[self.where.index(inside)]
+        glow = self.glow[self.where.index(tuple(bool(holds(spot, *at[:2])) for spot in self.spots))]
         self.past = [*getattr(self, "past", [])[-49:], self.snapshot()]
         glow.target = 1.0 - glow.target
         return Still()
 
     def meaning(self) -> tuple[str, str]:
         """(symbols, words) for what's coloured in."""
-        a, b, *c = "ABC"[:len(self.sets)]
-        shown = self.chosen()
-        table = [("all", r" \cap ".join("ABC"[:len(self.sets)])), ("any", r" \cup ".join("ABC"[:len(self.sets)])), ("neither", "(" + r" \cup ".join("ABC"[:len(self.sets)]) + ")'"),
-                 ("a", "A"), ("b", "B"), ("a minus b", r"A \setminus B"), ("b minus a", r"B \setminus A"), ("a and b", r"A \cap B"), ("a or b", r"A \cup B"), ("not a", "A'"), ("not b", "B'")]
-        if len(self.sets) == 2:
-            table.append(("one", r"A \,\triangle\, B"))
-        else:
-            table += [("c", "C"), ("not c", "C'"), ("a and c", r"A \cap C"), ("b and c", r"B \cap C"), ("a or c", r"A \cup C"), ("b or c", r"B \cup C"), ("(a or b) and c", r"(A \cup B) \cap C"),
-                      ("(a and b) or c", r"(A \cap B) \cup C"), ("a and (b or c)", r"A \cap (B \cup C)"), ("a or (b and c)", r"A \cup (B \cap C)"), ("one", ""), ("two", "")]
+        n = len(self.sets)
+        letters, shown = LETTERS[:n], self.chosen()
+        table = [("all", r" \cap ".join(letters)), ("any", r" \cup ".join(letters)), ("neither", "(" + r" \cup ".join(letters) + ")'")]
+        for c in letters:
+            rest = r" \cup ".join(letters.replace(c, ""))
+            table += [(c, c), (f"not {c}", f"{c}'"), (f"only {c}", rf"{c} \setminus ({rest})" if n > 2 else rf"{c} \setminus {rest}")]
+        for a, b in combinations(letters, 2):
+            table += [(f"{a} and {b}", rf"{a} \cap {b}"), (f"{a} or {b}", rf"{a} \cup {b}"), (f"{a} minus {b}", rf"{a} \setminus {b}"), (f"{b} minus {a}", rf"{b} \setminus {a}")]
+        table.append(("one", r"A \,\triangle\, B" if n == 2 else ""))
+        if n > 2:
+            table += [("(a or b) and c", r"(A \cup B) \cap C"), ("(a and b) or c", r"(A \cap B) \cup C"), ("a and (b or c)", r"A \cap (B \cup C)"), ("a or (b and c)", r"A \cup (B \cap C)")]
+            table += [(" and ".join(who), r" \cap ".join(who)) for size in range(3, n) for who in combinations(letters, size)] + [(" or ".join(who), r" \cup ".join(who)) for size in range(3, n) for who in combinations(letters, size)]
+            table += [(word, "") for word in ("two", "three", "four")[:n - 2]]
         for said, symbols in table:
-            wanted = region_of(said, len(self.sets))
+            wanted = region_of(said.lower(), n)
             if shown == tuple(bool(wanted(*inside)) for inside in self.where):
-                return symbols, self.NAMES.get(said, "") if len(self.sets) == 3 or said in ("one", "neither") else {"all": "in both", "any": "in either, or both"}.get(said, "")
+                return symbols, self.NAMES.get(said, "") if n > 2 or said in ("one", "neither") else {"all": "in both", "any": "in either, or both"}.get(said, "")
         return "", "" if any(shown) else "nothing chosen"
 
     def formulas(self):
         return self.meaning()[0], ""
 
     def readout(self):
-        plain = [f"${letter}$: {name}" for letter, name in zip("ABC", self.sets) if name != letter]
+        plain = [f"${letter}$: {name}" for letter, name in zip(LETTERS, self.sets) if name != letter]
         words = self.meaning()[1]
-        return [*plain, *([words] if words else []), "", "click a part to colour it"]
+        return [*plain, *([words] if words else []), "", "click a part to colour it", *(["say: add another set"] if len(self.sets) < MOST_SETS else [])]
 
     # -- Asking for parts by name --
 
@@ -425,24 +536,33 @@ class Venn(Graph):
         """ "shade only a", "highlight the intersection", "a and not b"."""
         s = re.sub(r"[^\w()' ∪∩-]", " ", request.lower())
         for k, name in enumerate(self.sets):
-            if name.lower() not in "abc":
-                s = re.sub(rf"\b{re.escape(name.lower())}\b", "abc"[k], s)
+            if name.lower() not in LETTERS.lower():
+                s = re.sub(rf"\b{re.escape(name.lower())}\b", LETTERS[k].lower(), s)
         s = s.replace("∪", " or ").replace("∩", " and ").replace("'", " ")
-        s = re.sub(r"\b(?:three)\b", "3", re.sub(r"\btwo\b", "2", re.sub(r"\bone\b", "1", s)))
+        for digit, word in enumerate(("one", "two", "three", "four", "five"), 1):
+            s = re.sub(rf"\b{word}\b", str(digit), s)
         s = re.sub(r"^\s*(?:(?:please|now|can you|just show|show(?: me)?|shade|highlight|colou?r(?: in)?|fill(?: in)?|mark|what is|what about|the (?:part|region|area|things?|elements?)(?: that (?:is|are))?|in|of|set|sets) )+", "", s + " ").strip()
         s = re.sub(r"^(?:the|part|parts|region|things|elements|inside|in|which are|that are) (?=.)", "", re.sub(r"^the ", "", s)).strip()
+        n = len(self.sets)
         for words, name in OPERATIONS:
-            if re.fullmatch(rf"(?:the )?(?:{words})(?: of (?:them|the sets|both|all 3|the 2|a and b(?: and c)?|a b and c))?", s):
+            if re.fullmatch(rf"(?:the )?(?:{words})(?: of (?:them|the sets|both|all \d|the 2|a and b(?: and c)?|a b and c))?", s):
+                if name in ("three", "four") and n < ("three", "four").index(name) + 3:
+                    raise RequestError(f"There are only {n} sets here. Try: add a set")
                 self.choose_region(name)
                 return self.NAMES[name]
-        if s and re.fullmatch(r"(?:[abc()]|and|or|not|only|just|union|intersect(?:ion|s|ed)?|of|minus|without|but|the|complement|symmetric|difference|neither|nor|both|-|\s)+", s) and re.search(r"\b[abc]\b", s):
-            if re.search(r"\bc\b", s) and len(self.sets) == 2:
-                if re.search(r"\b(?:a|b)\b", s):
-                    return None  # a new diagram of all three
-                raise RequestError("There are only two sets here. Try: venn diagram with 3 sets")
+        if s and re.fullmatch(r"(?:[a-e()]|and|or|not|only|just|union|intersect(?:ion|s|ed)?|of|minus|without|but|the|complement|symmetric|difference|neither|nor|both|-|\s)+", s) and re.search(r"\b[a-e]\b", s):
+            if letters_in(s) > n:
+                if re.search(r"\b(?:and|or|not|minus|union|intersect\w*|without)\b", s) and letters_in(s) == n + 1:
+                    return None  # a new diagram of all of them
+                raise RequestError(f"There are only {n} sets here. Try: add a set")
             self.choose_region(re.sub(r"\bbut\b", "and", re.sub(r"\bthe\b", " ", s)).replace("and and", "and"))
             return f"{s} coloured in"
         return None
+
+
+def capital(name: str) -> str:
+    name = name.strip(" \"'“”")
+    return name[:1].upper() + name[1:]
 
 
 class Still:

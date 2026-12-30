@@ -18,6 +18,7 @@ from sympy.parsing.sympy_parser import (
 )
 
 from mathaide.analysis import x
+from mathaide.counting import CountError, read_counting
 from mathaide.examples import LARGEST, as_rows, describe, grow, matrix_examples
 from mathaide.graphs import GraphError, read_graph
 from mathaide.groups import read_group
@@ -130,7 +131,8 @@ NAMES = {**FUNCTIONS, "x": x, "e": sp.E, "pi": sp.pi}
 
 
 def parse(text: str) -> Request:
-    s = f" {text.lower().strip().rstrip('.?!')} "
+    s = re.sub(r"(?<![\w.])(\d+) ?!(?!=)", r"\1 factorial", text.lower())
+    s = f" {s.strip().rstrip('.?!')} "
     s = re.sub(r"\)\s*×\s*\(", ") cross (", s)
     s = s.replace("π", "pi").replace("−", "-").replace("×", "*").replace("’", "'")
     s = re.sub(r"n't\b", " not", s)
@@ -145,6 +147,13 @@ def parse(text: str) -> Request:
         s = re.sub(pattern, new, s)
 
     p = req.params
+    try:
+        found = read_counting(s)
+    except CountError as error:
+        raise RequestError(str(error)) from error
+    if found is not None:
+        req.kind, req.params = found
+        return req
     try:
         graph = read_graph(s, _expression, _find_function)
     except GraphError as error:
@@ -339,8 +348,8 @@ def _read_linear(s: str, req: Request):
     for m in re.finditer(rf"[(\[<]\s*({pair})\s*[)\]>]|\bvectors?\s+({pair})(?:[\s,]+and\s+({pair}))?", s):
         for found in filter(None, m.groups()):
             vectors.append(tuple(numbers(found)))
-    if len(vectors) > (1 if req.kind == "matrix" else 2):
-        raise RequestError("That's more vectors than I can show at once.")
+    if len(vectors) > (1 if req.kind == "matrix" else 4):
+        raise RequestError("I can show up to four vectors at once, or one with a matrix.")
     if any(len(v) > 3 for v in vectors):
         raise RequestError("I can draw vectors with two or three entries: beyond that there's no space to show.")
     if vectors:

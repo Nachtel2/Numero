@@ -63,7 +63,9 @@ def test_a_very_long_sentence_is_cut():
     ("Use fifty rectangles.", "use 50 rectangles"), ("forty-five degrees", "45 degrees"), ("one hundred and twenty degrees", "120 degrees"),
     ("make it three D", "make it 3d"), ("sum of x2 on a 2x2", "sum of x^2 on a 2x2"), ("set it to two point five", "set it to 2.5"), ("by one and a half", "by 1.5"),
     ("move the point one to the left", "move the point one to the left"), ("double all three dimensions of Av", "double all three dimensions of av"),
-    ("and a square", "and a square"), ("Um, so, a circle.", "a circle"), ("make the left one bigger", "make the left one bigger")])
+    ("and a square", "and a square"), ("Um, so, a circle.", "a circle"),
+    ("add another sec.", "add another set"), ("remove the last sec", "remove the last set"), ("at 5.", "at 5"), ("had 5", "add 5"), ("had x squared", "add x squared"), ("ed birds", "add birds"), ("got another stage", "add another stage"),
+    ("save this as less than one", "save this as lesson one"), ("shade less than one", "shade less than one"), ("reopen the close tab", "reopen the closed tab"), ("at x equals 2", "at x equals 2"), ("make the left one bigger", "make the left one bigger")])
 def test_tidying(heard, meant):
     assert tidy(heard) == meant
 

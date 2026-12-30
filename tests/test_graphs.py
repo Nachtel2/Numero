@@ -94,7 +94,7 @@ def test_adding_functions(stage):
 
 
 def test_too_many_functions(stage):
-    ask(stage, "plot x and x^2", *[f"add x^{n}" for n in range(3, 9)], fails=True, frames=3)
+    ask(stage, "plot x and x^2", *[f"add x^{n}" for n in range(3, 11)], fails=True, frames=3)
     assert "up to" in stage.message
 
 

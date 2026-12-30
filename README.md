@@ -10,7 +10,7 @@ Ask out loud, or type in the debug text box.
 ## Run
 
 ```sh
-playground/17-menu                                               # latest milestone, ready to try
+playground/19-tabs-and-saving                                   # latest milestone, ready to try
 .venv/bin/python -m mathaide                                    # listen and show
 .venv/bin/python -m mathaide --debug                            # also type requests in the window
 .venv/bin/python -m mathaide "taylor series of sin x, degree 7" # start with a visual
@@ -47,7 +47,7 @@ Misheard maths words ("Taurus" for torus) are put right in `mathaide/voice/spoke
 
 ## What to ask for
 
-The button at the top left of the window (or Ctrl+G, Command+G on a Mac, or `what can you graph?`) drops down a list of all of it: click an
+**Graphs** in the menu bar (or Ctrl+G, Command+G on a Mac, or `what can you graph?`) drops down a list of all of it: click an
 entry, or say its name. Pointing at one shows a longer example. The list is in `mathaide/menu.py`.
 
 | Ask for | Example | Play with |
@@ -74,7 +74,7 @@ entry, or say its name. Pointing at one shows a longer example. The list is in `
 | Slope field | `slope field dy/dx = x - y` | the point the solution goes through |
 | Complex numbers | `f(z) = z^2`, `complex number 3 + 2i`, `5th roots of unity` | how far the function is applied, the point |
 | Number line | `x < -1 or x >= 3`, `abs(x) < 3`, `number line with points at 1, 2 and 5` | the points |
-| Venn diagram | `venn diagram of cats, dogs and birds`, `a union b`, then `shade only a` | click a part to colour it |
+| Venn diagram | `venn diagram of cats, dogs and birds`, `a union b`, then `shade only a` | click a part to colour it; up to 5 sets |
 | Fractals | `mandelbrot set`, `julia set`, `newton's fractal` | the point c or the roots, steps, scroll to zoom |
 | Flat shapes | `a triangle`, `3-4-5 triangle`, `circle with radius 5`, `a 3 by 4 rectangle`, `hexagon`, `trapezoid` | the corners, sizes, turning and moving it |
 | Solids | `cube`, `sphere of radius 3`, `cylinder`, `cone`, `square pyramid`, `hexagonal prism`, `torus`, `a 3d shape` | sizes, drag the background to turn |
@@ -86,6 +86,11 @@ entry, or say its name. Pointing at one shows a longer example. The list is in `
 | Distributions | `normal distribution with mean 100 and standard deviation 15`, `the 68 95 99.7 rule`, `probability of at least 7 heads in 10 flips`; also binomial, Poisson, geometric, uniform, exponential, t, chi-squared, F, gamma, beta, log-normal | the settings, the shaded part (`shade above 1.5`, `the middle 90%`), running total |
 | Sampling | `central limit theorem`, `law of large numbers`, `roll two dice`, `95% confidence interval` | sample size, how many, `again` |
 | Hypothesis test | `hypothesis test with z = 2.1`, `type 2 error` | z, significance level, tails, true effect |
+| Permutations and combinations | `5 choose 3`, `arrange 3 of 5 books`, `5!`, `4 digit pin`, `combinations with repeats` | how many, order, repeats; `group them` |
+| Letters, tables, derangements, subsets | `arrange the letters in banana`, `5 people round a table`, `nobody gets their own hat`, `power set of 4 things` | how many; click one to pick it out |
+| Splitting and sharing | `split 5 people into 2 groups`, `partitions of 8 into odd parts`, `share 7 identical sweets among 3 children`, `change for 50 cents` | the sizes, `at least one each` |
+| Patterns | `pascal's triangle`, `expand (a+b)^4`, `catalan numbers`, `ways to climb 6 stairs` | rows, `odd numbers`, `row sums`, `hockey stick`; mountains, brackets, polygons or trees |
+| Counting problems | `tree diagram of 3 coin flips`, `paths on a 6 by 4 grid`, `divisible by 2, 3 or 5`, `pigeonhole principle`, `handshakes`, `birthday problem`, `poker hands`, `8 queens`, `tower of hanoi` | the sizes; `again`, `another path`, `add 5`, `pause` |
 | Bayes' theorem | `bayes theorem` | how common it is, true and false positive rates |
 | Several shapes | `a circle inside a square`, `a cone and a sphere inside a cylinder`, `a circle and a square`, `two circles`, `add a triangle` | sizes; an inner shape stays inside and follows the outer one |
 
@@ -99,7 +104,7 @@ Each visual lists what can be changed in its `knobs`; the wording lives in `math
 Shapes too: `double the height`, `make the area 20`, `set angle A to 90`, `make it 3D`, `turn it into a cone`,
 `rotate it 45 degrees`. What each shape is (sizes, formulas, names) lives in `mathaide/shapes.py`; add new ones there.
 
-With several shapes (up to three, all flat or all solid), name the one you mean: `double the cone's height`, `make the left one
+With several shapes (up to five, all flat or all solid), name the one you mean: `double the cone's height`, `make the left one
 bigger`, `remove the square`, `put them side by side`. One inside another starts as the largest that fits. `undo` also steps back to
 what was on screen before. How shapes fit together lives in `mathaide/groups.py`.
 
@@ -107,8 +112,15 @@ Statistics too: `double the largest`, `remove grapes`, `add 3 to every value`, `
 A chart keeps your numbers when you ask for `the standard deviation of this` or `show it as a pie chart`. The wording and the
 distributions live in `mathaide/stats.py`.
 
+Combinatorics draws every possibility, up to 250; past that it shows the first 60 and the total. `show the 7th one` picks one out, as clicking does.
+The counting and the wording live in `mathaide/counting.py`, the pictures in `visuals/counting.py`.
+
 Nothing has to be specified: `show me a taylor series` or `how do limits work` picks a good example,
 and asking again (or `another one`) moves to the next. Each visual lists its own in `examples`.
+
+**Adding and removing** works the same way for sets, functions, equations, regions, curves, vectors, complex numbers, points on a number
+line, shapes, bars and tree stages: `add another set`, `add birds`, `add x^2`, `add 2 more vectors`, `make it 4 sets`, `remove the last one`,
+`remove cos x`. There's room for 5 sets, 8 functions, 6 equations, 5 traced curves, 4 vectors and 5 shapes. The wording lives in `mathaide/growing.py`.
 
 Follow-ups change what's on screen: `degree 9`, `centre at 1`, `from -3 to 3`, `now show the tangent line`.
 
@@ -128,7 +140,24 @@ a circle, or anything else that isn't there, gets a list of what is.
 The **marker** and **eraser** are at the top of the window: pick one and draw with the mouse. F3 or Ctrl+D is the marker, F4 or Ctrl+E the eraser,
 Esc puts them away, and Ctrl+Z undoes. On a Mac, use Command instead of Ctrl; it keeps the F keys for itself unless you hold fn. You can also say `marker`, `use the blue marker`, `eraser`, `clear the drawings` or `put the marker away`. What
 you draw on a flat graph moves and zooms with it; beside the graph, or on a 3D view, it stays where it is on the screen. The eraser only rubs out
-the marker. Each visual keeps its own drawings while it's open; nothing is saved to disk.
+the marker. Each tab keeps its own drawings, and they're saved with it.
+
+## Tabs and saving
+
+The **+** above the graph opens a tab (up to 16). Each has its own visual, drawings, highlights and undo. Click a tab to go to it, or its x to close it.
+
+The menu bar has File, Edit, View and Graphs. **Save** keeps every tab, with its drawings, in one `.numero` file; **Open** lists earlier ones.
+Files go in `Documents/Numero`, or the folder named by `saves` in `settings.toml`. Quitting with unsaved work puts it in a file called
+"Last session", which the next quit with unsaved work replaces.
+
+| To | Keys | Say |
+|---|---|---|
+| Open, close, reopen a tab | Ctrl+T, Ctrl+W, Ctrl+Shift+T | `new tab`, `close this tab`, `reopen the closed tab` |
+| Change tab | Ctrl+Tab | `next tab`, `go to the first tab`, `rename this tab to warm up` |
+| Save | Ctrl+S, Ctrl+Shift+S | `save`, `save this as lesson one` |
+| Open a save, start afresh | Ctrl+O, Ctrl+N | `open lesson one`, `open last session`, `new file` |
+
+On a Mac, use Command, except for Ctrl+Tab.
 
 Drag red dots and sliders, drag the background to pan, scroll to zoom, hover for values.
 Up/Down recalls requests, Esc clears the text box, Ctrl+Q quits.
@@ -146,6 +175,8 @@ project's `.venv`, so they only run from `playground/`. On Windows, run the `.cm
 - `visuals/`: one file per visual; see `visuals/base.py` for how to add one
 - `marks.py`: highlights, points, boundaries and focus; `targets.py`: which parts of each visual have names; `ink.py`: the marker, eraser and toolbar
 - `graphs.py`: reads requests for the graphs that aren't one function of x, and names the famous ones
+- `tabs.py`: tabs and files; `panels.py`: the menu bar, tab strip and boxes; `saving.py`: what goes in a file
+- `counting.py`, `venn.py`, `growing.py`: combinatorics, Venn diagram shapes, adding and removing
 - `pieces.py`: shared building blocks (plane, curves, text, sliders); `style.py`: shared colours and layout
 - `analysis.py`: Taylor coefficients, convergence, formula writing
 
