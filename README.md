@@ -1,4 +1,4 @@
-# Math Visual Aide
+# Numero
 
 Ask for a piece of maths, get an animated visual you can play with straight away.
 Everything is drawn live by [manim](https://github.com/3b1b/manim) (3b1b's `manimgl`).
