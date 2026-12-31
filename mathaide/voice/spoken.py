@@ -50,6 +50,7 @@ MISHEARD = [
     (r"\bpass(?:es)? (?=(?:on|across|through) an? .*grid\b)", "paths "), (r"^(?:a|ate) queens?$", "8 queens"), (r"\b(?:vintage or|in teacher|interior|inter jer) partitions?\b", "integer partitions"),
     (r"\b(?:the arrangements|deranged ?ments?|the rangements|de-?rangements?)$", "derangements"), (r"\b(?:tower|towers|power) of (?:hanoy|annoy|hanoi|han oi|a noise?|hannoy|hannah)\b", "tower of hanoi"),
     (r"\b(?:catalina|catalan|catalonia|catalog|cattle in|cat alan) numbers\b", "catalan numbers"), (r"\bpigeon[ -]hole\b", "pigeonhole"), (r"\bsterling numbers\b", "stirling numbers"), (r"\b(\d+), (choose|factorial)\b", r"\1 \2"),
+    (r"^(?:at|had|ed) (?=(?:an?|\d+|two|three|four) (?:bar|star|divider)s?\b)", "add "),
     (r"^(?:at|had|got|ed|and at) (?=(?:another|(?:one|two|three|\d+) more)\b)", "add "), (r"^ed (?=[a-z]{3,}s$)", "add "), (r"^(?:at|had) (?=[a-z] (?:squared|cubed|to the)\b|(?:co)?sine?\b)", "add "), (r"^had (?=-?\d)", "add "),
     (r"^(add|remove|delete)((?: (?:a|an|another|one|two|three|\d+|more|the|last|first|second|third|fourth|fifth|new))+) sec(s?)\b", r"\1\2 set\3"), (r"^((?:save|open|load)\b.*?) (?:less than|lessen|less in|listen) (?=one|two|three|four|five|six|seven|eight|nine|ten|\d)", r"\1 lesson "),
     (r"\b(new|next|another|previous|last|first|second|third|this|the) (?:tap|tabs|tam)$", r"\1 tab"), (r"^(?:re-?open|bring back) the close tab$", "reopen the closed tab"),

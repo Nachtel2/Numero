@@ -336,9 +336,9 @@ def read_counting(s: str) -> tuple[str, dict] | None:
     if said(r"\b(?:lattice|grid|shortest|manhattan|taxi ?cab) (?:paths?|routes?|walks?)\b|\b(?:paths?|routes?|ways?)\b.*\b(?:grid|city blocks|lattice)\b"):
         size = said(r"\b(\d+) ?(?:x|by|\*|times) ?(\d+)\b")
         return filled("paths", a=int(size[1]) if size else said.of(r"right|across|east|wide|blocks across"), b=int(size[2]) if size else said.of(r"up|north|tall|high|blocks up"))
-    if said(r"\bstars? (?:and|&|n) bars?\b") or said(rf"\b(?:shar\w+|distribut\w+|giv\w+|hand\w*(?: out)?|divid\w+|split\w*|put\w*|plac\w+|ways)\b.*\b(?:identical|alike|same|indistinguishable|cand(?:y|ies)|sweets|cookies|stars|marbles|balls|coins|apples)\b.*\b(?:between|among|amongst|into|in|to|with)\b.*\b\d+ {BINS}\b"):
+    if said(r"\bstars? (?:and|&|n) bars?\b|\b\d+ stars?\b.*\b\d+ (?:bars?|dividers?)\b") or said(rf"\b(?:shar\w+|distribut\w+|giv\w+|hand\w*(?: out)?|divid\w+|split\w*|put\w*|plac\w+|ways)\b.*\b(?:identical|alike|same|indistinguishable|cand(?:y|ies)|sweets|cookies|stars|marbles|balls|coins|apples)\b.*\b(?:between|among|amongst|into|in|to|with)\b.*\b\d+ {BINS}\b"):
         n, k = pair(said, r"stars?|identical \w+|alike \w+|cand(?:y|ies)|sweets|cookies|marbles|balls|coins|apples|things?|items?|objects?", rf"bars?|{BINS}")
-        if said(r"\bbars?\b") and said.of(r"bars?") and k == said.of(r"bars?"):
+        if said(r"\bbars?\b") and said.of(r"bars?") is not None and k == said.of(r"bars?"):
             k += 1  # one more group than there are bars
         return filled("stars", n=n, k=k, least="one" if said(r"\bat least (?:1|one)\b|\beach gets (?:1|one|some)\b|\bnone empty\b|\bno(?:body|ne| one) (?:left out|empty)\b") else "any")
     if said(r"\binclusion\b.*\bexclusion\b") or said(r"\b(?:divisible by|multiples of|divides? by)\b.*\b\d+\b.*\b(?:or|and|nor)\b"):

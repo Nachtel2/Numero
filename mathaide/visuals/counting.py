@@ -7,11 +7,12 @@ Gallery, for a page of small pictures) and list it in COUNTING at the bottom.
 from __future__ import annotations
 
 import re
+import textwrap
 from math import comb, factorial, perm
 
 import numpy as np
 
-from mathaide import counting as ways, style, venn
+from mathaide import counting as ways, dividers, style, venn
 from mathaide.counting import MOST, listing
 from mathaide.edits import N
 from mathaide.growing import keep_all_but, read_change
@@ -826,13 +827,47 @@ class Catalan(Gallery):
         return [*self.SAID[self.o["view"].value].format(n=n, m=n + 2).split("\n"), *self.tally()]
 
 
+class Bar:
+    """A press on one of the bars: drag it to another gap, or let go where it is to take it out."""
+
+    def __init__(self, visual, index, point):
+        self.visual, self.index, self.start, self.moved, self.kept = visual, index, np.array(point[:2]), False, False
+
+    def drag(self, point):
+        self.moved = self.moved or np.hypot(*(np.array(point[:2]) - self.start)) > 0.06
+        self.visual.pointed = None
+        if self.moved:
+            visual, bars = self.visual, dividers.bars_of(self.visual.row)
+            x = visual.plane.to_maths(point)[0]
+            gap = sum(at < x for kind, at in visual.places() if kind == "star")
+            if gap != bars[self.index]:
+                others = [*bars[:self.index], *bars[self.index + 1:]]
+                if visual.arrange(dividers.row_of([*others, gap], visual.v("n")), undo=not self.kept):
+                    self.index, self.kept = sorted([*others, gap]).index(gap), True
+
+    def release(self):
+        if not self.moved:
+            bars = dividers.bars_of(self.visual.row)
+            self.visual.arrange(dividers.row_of([*bars[:self.index], *bars[self.index + 1:]], self.visual.v("n")))
+
+
 class Stars(Gallery):
-    """Sharing out things that are all alike."""
+    """Sharing out things that are all alike: a row to put bars in, above every way to do it."""
     about, title = "stars", "Stars and bars"
     parts_called = (("bars", r"(?:the )?(?:white )?bars?", "layers.ink", 1),)
     dials = (("n", "stars", 5, 0, 20, r"stars|things|items|cand(?:y|ies)|sweets|cookies|balls|n", "number of stars"), ("k", "groups", 3, 1, 8, r"groups|boxes|bins|kids|people|children|k", "number of groups"))
     options = (("least", "each group gets", {"any number": "any", "at least one": "one"}, "any",
                 ((r"(?:each |everyone |everybody )?(?:gets? )?at least one(?: each)?|no(?:ne| groups?| one)? empty", "one", "at least one each"), (r"any(?: number| amount)?|(?:allow |groups can be )?empty(?: groups)?", "any", "any number each"))),)
+    also = ("row",)
+    forgets = False
+    row: tuple = (2, 1, 2)
+    warning = ""
+    line, unit = 0.0, 0.0  # how high the row is, and the room each star or bar has
+
+    def setup(self, params):
+        self.ghost = Fill(style.ACCENT, 0.65)
+        super().setup(params)
+        self.over.insert(-1, self.ghost)
 
     def low(self):
         return int(self.o["least"].value == "one")
@@ -850,11 +885,137 @@ class Stars(Gallery):
             self.limit("k", max(1, min(8, self.v("n"))))
         else:
             self.limit("k", 8)
+        if self.v("n") >= self.low() * self.v("k"):
+            self.row = dividers.fitted(self.row, self.v("n"), self.v("k"), self.low())
+
+    def key(self):
+        return *super().key(), self.row
+
+    def state(self):
+        return self.row
+
+    def put_back(self, state):
+        if isinstance(state, (tuple, list)):  # it was which one was picked out, in older saves
+            self.row = tuple(state)
+        self.warning = ""
+
+    def carry_over(self):
+        return super().carry_over() | {"row": self.row}
+
+    def draft(self):
+        before, seen = self.drafted, self.shown.value
+        super().draft()
+        if before is not self.drafted:
+            self.warning = ""
+        if before is not None and before is not self.drafted and before[:2] == self.drafted[:2]:
+            self.shown.value = seen  # only the row changed
+
+    def arrange(self, row, undo=True) -> bool:
+        """Change the row by hand; says why if it can't."""
+        self.dirty = True
+        try:
+            dividers.check(row, self.low())
+        except RequestError as problem:
+            self.warning = str(problem)
+            return False
+        if undo:
+            self.past = [*self.past[-49:], self.snapshot()]
+        self.rearrange(row)
+        return True
+
+    def rearrange(self, row):
+        self.row, self.warning = tuple(row), ""
+        for key, value in (("n", sum(row)), ("k", len(row))):
+            if self.v(key) != value:
+                set_slider(self.d[key], value)
+
+    def picture(self, sheet):
+        count = super().picture(sheet)
+        left, right, bottom, top = self.extent
+        slots, middle = max(len(self.row) + sum(self.row) - 1, 1), (left + right) / 2
+        wide = max(right - left, 1.2 * (top - bottom) * flat_plane_ratio())  # a long list leaves room at the sides
+        left, right = middle - wide / 2, middle + wide / 2
+        self.unit = min(0.94 * wide / (slots + 1), 0.18 * max(top - bottom, wide / flat_plane_ratio()))
+        self.line, u = top + 1.35 * self.unit, self.unit
+        sheet.add("lines", 0, corners([(left, top + 0.15 * u), (right, top + 0.15 * u)]))
+        group, middles, at = 0, [[]], self.places()
+        for kind, x in at:
+            if kind == "bar":
+                sheet.add("ink", 0, self.bar(x))
+                group += 1
+                middles.append([])
+            else:
+                sheet.add(f"c{group}", 0, star((x, self.line), 0.46 * u))
+                middles[-1].append(x)
+        bars = [x for kind, x in at if kind == "bar"]
+        edges = [bars[0] - u if bars else 0, *bars, bars[-1] + u if bars else 0]
+        for g, xs in enumerate(middles):
+            x = np.mean(xs) if xs else (edges[g] + edges[g + 1]) / 2
+            sheet.add("muted", 0, text(str(len(xs)), (x, self.line - 0.98 * u), 0.42 * u, "center"))
+        self.extent = (left, right, bottom, self.line + 0.75 * u)
+        self.chosen = self.all.index(self.row) if self.row in self.all else None
+        return count
+
+    def places(self) -> list[tuple[str, float]]:
+        """What's in the row, from the left, and where."""
+        kinds = " bar ".join(" ".join(["star"] * size) for size in self.row).split()
+        middle = (self.extent[0] + self.extent[1]) / 2
+        return [(kind, middle + (i - (len(kinds) - 1) / 2) * self.unit) for i, kind in enumerate(kinds)]
+
+    def bar(self, x):
+        u = self.unit
+        return rectangle(x - 0.07 * u, x + 0.07 * u, self.line - 0.55 * u, self.line + 0.55 * u)
+
+    def pointed_at(self, point) -> tuple[str, int, float] | None:
+        """The bar at a point, or the gap a new one would go in: (which, its number, where it is across)."""
+        if point is None or not self.plane.contains(point):
+            return None
+        (x, y), at, u = self.plane.to_maths(point)[:2], self.places(), self.unit
+        if abs(y - self.line) > 0.75 * u or not at or not at[0][1] - 1.2 * u <= x <= at[-1][1] + 1.2 * u:
+            return None
+        bars = [place for kind, place in at if kind == "bar"]
+        for i, place in enumerate(bars):
+            if abs(x - place) < 0.3 * u:
+                return "bar", i, place
+        before = sum(place < x for _, place in at)
+        return "gap", sum(kind == "star" for kind, _ in at[:before]), at[0][1] + (before - 0.5) * u
+
+    def grab(self, point):
+        found = self.pointed_at(point)
+        return Bar(self, found[1], point) if found and found[0] == "bar" else super().grab(point)
+
+    def tapped(self, point):
+        if found := self.pointed_at(point):
+            self.arrange(dividers.row_of([*dividers.bars_of(self.row), found[1]], self.v("n")))
+            return
+        x, y = self.plane.to_maths(point)[:2]
+        for (left, right, bottom, top), item in zip(self.boxes, self.all):
+            if left <= x <= right and bottom <= y <= top and item != self.row:
+                self.arrange(item)
+
+    def choose_item(self, i):
+        if i is not None:
+            self.rearrange(self.all[i])
+        self.dirty = True
+
+    def redraw(self):
+        super().redraw()
+        found = self.pointed_at(self.pointed)
+        self.ghost.draw(*([self.plane_shape(self.bar(found[2]))] if found else []))
+
+    def plane_shape(self, points):
+        out = np.array(points, float)
+        out[:, :2] = self.plane.to_screen(out[:, 0], out[:, 1])[:, :2]
+        return out
 
     def update(self, params):
         if params.get("least") == "one" and params.get("k", 0) > params.get("n", 99):
             raise RequestError("There aren't enough stars for everyone to get one.")
-        super().update(params)
+        if "row" in params:
+            self.row = tuple(int(size) for size in params["row"])
+        elif "n" in params or "k" in params:  # share them out afresh
+            self.row = (params.get("n", self.v("n")),)
+        super().update({key: value for key, value in params.items() if key != "row"})
 
     def tile(self):
         return 0.8 * max(self.v("n") + self.v("k") - 1, 1), 1.0
@@ -863,6 +1024,9 @@ class Stars(Gallery):
         if re.search(r"\bat least (?:1|one)\b", s):
             self.update({"least": "one"})
             return "at least one each"
+        if done := dividers.change(s, self.row, self.low()):
+            self.rearrange(done[0])
+            return done[1]
         return super().said(s)
 
     def draw_one(self, sheet, i, item, x, y):
@@ -889,10 +1053,17 @@ class Stars(Gallery):
 
     def readout(self):
         n, k = self.v("n"), self.v("k")
+        number = f"number {self.chosen + 1} of {said_as(self.total())}" if self.chosen is not None else f"one of {said_as(self.total())}"
+        help_ = ["", *wrapped(self.warning)] if self.warning else ["", "click between stars to add a bar", "drag a bar, or click it to remove it"]
+        yours = [f"{self.describe(self.row)}, {number}"] if len(self.row) < 4 else [self.describe(self.row), number]
         if k == 1:
-            return ["one group gets everything", *self.tally()]
+            return [*yours, "one group gets everything", *help_]
         room = f"{k - 1} bar{'' if k == 2 else 's'} in " + (f"the {max(n - 1, 0)} gaps between stars" if self.low() else f"a row of {n + k - 1} places")
-        return [room, *self.tally()]
+        return [*yours, room, *help_]
+
+
+def wrapped(words: str, width=34) -> list[str]:
+    return textwrap.wrap(words, width)
 
 
 def star(centre, radius) -> np.ndarray:

@@ -10,7 +10,7 @@ Ask out loud, or type in the debug text box.
 ## Run
 
 ```sh
-playground/19-tabs-and-saving                                   # latest milestone, ready to try
+playground/20-stars-and-bars                                    # latest milestone, ready to try
 .venv/bin/python -m mathaide                                    # listen and show
 .venv/bin/python -m mathaide --debug                            # also type requests in the window
 .venv/bin/python -m mathaide "taylor series of sin x, degree 7" # start with a visual
@@ -111,6 +111,11 @@ what was on screen before. How shapes fit together lives in `mathaide/groups.py`
 Statistics too: `double the largest`, `remove grapes`, `add 3 to every value`, `what about 3, 5, 8, 2`, `set r to 0.3`, `bigger samples`.
 A chart keeps your numbers when you ask for `the standard deviation of this` or `show it as a pie chart`. The wording and the
 distributions live in `mathaide/stats.py`.
+
+**Stars and bars** has a row you can put bars in, above the list of every arrangement, where yours is lit up. Click between two stars to add a bar,
+drag a bar to move it, or click it to take it out; click an arrangement in the list to load it. Or say `add a bar`, `put a bar between the second and
+third stars`, `add a bar after star 4`, `add a bar between every star`, `move the first bar right`, `remove the last bar`, `4 bars`, `make it 3, 1 and 1`.
+There's room for 7 bars and 20 stars. The wording lives in `mathaide/dividers.py`.
 
 Combinatorics draws every possibility, up to 250; past that it shows the first 60 and the total. `show the 7th one` picks one out, as clicking does.
 The counting and the wording live in `mathaide/counting.py`, the pictures in `visuals/counting.py`.

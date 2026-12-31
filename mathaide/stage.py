@@ -615,6 +615,7 @@ class Stage(Tabs, Scene):
         if self.visual:
             plane = self.visual.plane
             self.visual.hover = plane.to_maths(point)[0] if plane.contains(point) else None
+            self.visual.pointed = np.array(point) if plane.contains(point) and self.tools.tool == "pointer" else None
             self.visual.dirty = True
 
     def on_mouse_press(self, point, button, mods):

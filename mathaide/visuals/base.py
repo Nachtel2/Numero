@@ -40,6 +40,7 @@ class Visual:
         self.controls: list = []
         self.eased: list = []  # other gliding values, e.g. vector tips
         self.hover: float | None = None
+        self.pointed = None  # where the mouse is, on the screen
         self.reveal = 0.0
         self.clock = 0.0
         self.dirty = True
