@@ -10,7 +10,7 @@ Ask out loud, or type in the debug text box.
 ## Run
 
 ```sh
-playground/20-stars-and-bars                                    # latest milestone, ready to try
+playground/21-machine-learning                                    # latest milestone, ready to try
 .venv/bin/python -m mathaide                                    # listen and show
 .venv/bin/python -m mathaide --debug                            # also type requests in the window
 .venv/bin/python -m mathaide "taylor series of sin x, degree 7" # start with a visual
@@ -91,6 +91,14 @@ entry, or say its name. Pointing at one shows a longer example. The list is in `
 | Splitting and sharing | `split 5 people into 2 groups`, `partitions of 8 into odd parts`, `share 7 identical sweets among 3 children`, `change for 50 cents` | the sizes, `at least one each` |
 | Patterns | `pascal's triangle`, `expand (a+b)^4`, `catalan numbers`, `ways to climb 6 stairs` | rows, `odd numbers`, `row sums`, `hockey stick`; mountains, brackets, polygons or trees |
 | Counting problems | `tree diagram of 3 coin flips`, `paths on a 6 by 4 grid`, `divisible by 2, 3 or 5`, `pigeonhole principle`, `handshakes`, `birthday problem`, `poker hands`, `8 queens`, `tower of hanoi` | the sizes; `again`, `another path`, `add 5`, `pause` |
+| Neural networks | `neural network`, `multi-layer perceptron with 3 hidden layers of 5 on moons`, `network with layers 4-6-3`, `backpropagation`, `autoencoder`, `logistic regression` | layers, neurons, points to learn, the input dot; click a neuron to see what it sees |
+| Perceptron | `perceptron`, `perceptron learning the or gate`, `xor perceptron` | the points: click to add, drag to move; learning rate |
+| RNN and LSTM | `rnn`, `rnn that spells banana`, `lstm`, `vanishing gradients` | the letter, memory units, `as a loop` |
+| Hopfield network | `hopfield network`, `hopfield network storing x, o and t` | the pixels, noise, `store the letter r`, `remember this`, `recall t` |
+| Gradient descent | `gradient descent`, `gradient descent on x^4 - 3x^2`, `gradient descent in a valley with momentum` | where it starts, learning rate, plain / momentum / Adam |
+| Convolution | `convolution`, `blur filter convolution on the letter r`, `max pooling` | the pixels, stride, padding, the filter |
+| Clustering | `k-means with 4 clusters` | the centres, `again`, `new points` |
+| Activation functions | `sigmoid`, `relu`, `activation functions` | the input, the slope |
 | Bayes' theorem | `bayes theorem` | how common it is, true and false positive rates |
 | Several shapes | `a circle inside a square`, `a cone and a sphere inside a cylinder`, `a circle and a square`, `two circles`, `add a triangle` | sizes; an inner shape stays inside and follows the outer one |
 
@@ -119,6 +127,12 @@ There's room for 7 bars and 20 stars. The wording lives in `mathaide/dividers.py
 
 Combinatorics draws every possibility, up to 250; past that it shows the first 60 and the total. `show the 7th one` picks one out, as clicking does.
 The counting and the wording live in `mathaide/counting.py`, the pictures in `visuals/counting.py`.
+
+**Machine learning** really learns while you watch: nothing is a recording. Blue is positive or "yes", yellow is negative or "no", and a thicker line or a
+stronger colour is a bigger number. `pause`, `play` and `train it again` work on all of them that move. For a neural network, also `add a neuron to the second
+layer`, `make the first layer 6`, `feed in (0.5, -0.2)`, `what does neuron 2 in layer 1 do`, `show the forward pass`, `back to training`. Only a network with
+2 inputs and 1 output has points to learn from; others show the signals passing through random weights. There's room for 5 hidden layers of 8, 10 inputs and 10 outputs,
+words of 12 letters, 8 stored pictures and 8 centres. The arithmetic and the wording live in `mathaide/learning.py`, the pictures in `visuals/learning.py`.
 
 Nothing has to be specified: `show me a taylor series` or `how do limits work` picks a good example,
 and asking again (or `another one`) moves to the next. Each visual lists its own in `examples`.
@@ -181,6 +195,7 @@ project's `.venv`, so they only run from `playground/`. On Windows, run the `.cm
 - `marks.py`: highlights, points, boundaries and focus; `targets.py`: which parts of each visual have names; `ink.py`: the marker, eraser and toolbar
 - `graphs.py`: reads requests for the graphs that aren't one function of x, and names the famous ones
 - `tabs.py`: tabs and files; `panels.py`: the menu bar, tab strip and boxes; `saving.py`: what goes in a file
+- `learning.py`: networks that learn, in plain numpy, and the requests for them
 - `counting.py`, `venn.py`, `growing.py`: combinatorics, Venn diagram shapes, adding and removing
 - `pieces.py`: shared building blocks (plane, curves, text, sliders); `style.py`: shared colours and layout
 - `analysis.py`: Taylor coefficients, convergence, formula writing

@@ -544,6 +544,7 @@ class Choice:
 
     def draw(self):
         words = [text(self.label, (style.SIDE[0], self.row + 0.27), 0.23)]
+        self.chosen.draw()  # none, if it's set to something that isn't listed
         for name, value, a, b in self._cells():
             words.append(text(name, ((a + b) / 2, self.row - 0.1), 0.2, "center", max_width=b - a - 0.06))
             if value == self.value:

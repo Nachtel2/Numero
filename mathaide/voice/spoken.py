@@ -53,6 +53,11 @@ MISHEARD = [
     (r"^(?:at|had|ed) (?=(?:an?|\d+|two|three|four) (?:bar|star|divider)s?\b)", "add "),
     (r"^(?:at|had|got|ed|and at) (?=(?:another|(?:one|two|three|\d+) more)\b)", "add "), (r"^ed (?=[a-z]{3,}s$)", "add "), (r"^(?:at|had) (?=[a-z] (?:squared|cubed|to the)\b|(?:co)?sine?\b)", "add "), (r"^had (?=-?\d)", "add "),
     (r"^(add|remove|delete)((?: (?:a|an|another|one|two|three|\d+|more|the|last|first|second|third|fourth|fifth|new))+) sec(s?)\b", r"\1\2 set\3"), (r"^((?:save|open|load)\b.*?) (?:less than|lessen|less in|listen) (?=one|two|three|four|five|six|seven|eight|nine|ten|\d)", r"\1 lesson "),
+    (r"\b(?:hop ?-?fields?|hopfields|hot field|half ?field|hopped field|hop feel(?:ed|d)?|hopfeld|hope field|hop filled) (?=net|work)", "hopfield "), (r"\b(hopfield|neural|recurrent|convolutional|feed ?forward) net works?\b", r"\1 network"), (r"\b(?:neuro|nero|neuron|normal|natural|noodle|nural|neuro-) (?=networks?\b|nets?\b)", "neural "),
+    (r"\bmulti[ -]?(?:layer|lair|later|player)(?:ed)?,? (?:perceptrons?|perceptions?|percep tron|perceptor|percepter|preceptron|perception on)\b", "multi-layer perceptron"), (r"\b(?:a |the )?(?:percep(?:tron|trons)|percep tron|preceptron|perceptor|percepter|per ?sep ?tron)\b", "perceptron"), (r"^(show me (?:a|the)|a|draw a) perception$", r"\1 perceptron"),
+    (r"\b(?:r\.? ?n\.? ?n\.?|r and n|are and n|are n n|r n ns|ar and en|our n n)(?=$|[ ,.])", "rnn"), (r"\b(?:l\.? ?s\.? ?t\.? ?m\.?|ls tm|l s team|lst m|ellis tm|lstn|lsdm)(?=$|[ ,.])", "lstm"), (r"\b(?:m\.? ?l\.? ?p\.?|ml p|m lp|emma lp)(?=$|[ ,.])", "mlp"),
+    (r"\bgradient (?:decent|dissent|descends?|de ?sent|ascent of|the scent|to sent|descendant)\b", "gradient descent"), (r"\b(?:k|kay|cay|okay|came|cake|chi|key)[ ,-]*(?:means?|beans|mains|meme|memes|maine)(?= (?:clustering|with|on)\b|$)", "k-means"), (r"\bk-?means? (?:clustering|classering|cluster in|cluster ring)\b", "k-means clustering"),
+    (r"\b(?:ray ?lou|rayloo|ray loo|reloo|relu|re lu|reyloo|railu|really|ray lu|ray-lu|rel u|relo)(?= (?:function|activation)\b|$)", "relu"), (r"\b(?:sig ?moyd|sigmoyd|sigma oid|sigmund|sig moid|signoid|sick moid|sigmoids)\b", "sigmoid"), (r"\bback[ -]?prop(?:ag|og|er)\w* ?(?:gation|ation)?\b", "backpropagation"), (r"\b(?:x|ex|eggs) ?-?(?:or|ore|oar)(?= (?:gate|problem|function|data|perceptron)\b)", "xor"),
     (r"\b(new|next|another|previous|last|first|second|third|this|the) (?:tap|tabs|tam)$", r"\1 tab"), (r"^(?:re-?open|bring back) the close tab$", "reopen the closed tab"),
 ]
 
@@ -103,7 +108,7 @@ TALKING = r"""\b(?:is|are|was|were|isn't|aren't|means?|meant|we|we're|we've|they
 
 
 # Names that would otherwise sound like talking: "the mean of 3 and 5", "sample means".
-QUIET = r"\b[ijk]-hat\b|^(?:the )?(?:sample )?means?(?=,| of\b| and\b| median\b|$)|\bsample means\b|\bmean (?=-?\d)|\bthe (?:sample |population )?mean\b"
+QUIET = r"\bk-means\b|\b[ijk]-hat\b|^(?:the )?(?:sample )?means?(?=,| of\b| and\b| median\b|$)|\bsample means\b|\bmean (?=-?\d)|\bthe (?:sample |population )?mean\b"
 
 
 def is_request(s: str) -> bool:

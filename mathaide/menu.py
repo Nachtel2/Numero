@@ -34,7 +34,9 @@ COLUMNS = [
                    ("Derangements", "derangements of 5 hats"), ("Counting tree", "tree diagram of 3 shirts, 2 trousers and 4 hats"), ("Pascal's triangle", "pascal's triangle with 32 rows, only odd"), ("Binomial theorem", "expand (x + y)^5"),
                    ("Splitting into groups", "split 5 people into 2 groups"), ("Number partitions", "partitions of 8 into odd parts"), ("Making change", "change for 50 cents")])],
     [("Counting problems", [("Stars and bars", "share 7 identical sweets among 3 children"), ("Paths on a grid", "paths on a 6 by 4 grid"), ("Catalan numbers", "triangulations of a hexagon"), ("Squares and dominoes", "ways to climb 6 stairs"), ("Inclusion and exclusion", "divisible by 2, 3 or 5 up to 100"), ("Pigeonhole principle", "13 pigeons in 12 holes"), ("Handshakes", "handshakes between 10 people"),
-                   ("Birthday problem", "birthday problem with 30 people"), ("Poker hands", "how many flushes are there in poker"), ("Queens puzzle", "8 queens"), ("Tower of Hanoi", "tower of hanoi with 5 disks")])],
+                   ("Birthday problem", "birthday problem with 30 people"), ("Poker hands", "how many flushes are there in poker"), ("Queens puzzle", "8 queens"), ("Tower of Hanoi", "tower of hanoi with 5 disks")]),
+     ("Machine learning", [("Perceptron", "perceptron learning the or gate"), ("Multi-layer perceptron", "neural network with 3 hidden layers of 5 neurons on moons"), ("Recurrent network", "rnn that spells banana"), ("LSTM network", "lstm that spells numero"), ("Hopfield network", "hopfield network storing x, o and t"),
+                   ("Gradient descent", "gradient descent on x^2/8 + y^2"), ("Convolution", "convolution with a blur filter"), ("k-means clustering", "k-means with 4 clusters"), ("Activation function", "relu")])],
 ]
 WIDTH, ROW, PAD = 2.27, 0.285, 0.2
 

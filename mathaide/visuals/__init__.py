@@ -8,6 +8,7 @@ from mathaide.visuals.curves import Curve, Pieces, Polar, Several
 from mathaide.visuals.chance import Bayes, Distribution, Test
 from mathaide.visuals.data import CHARTS, Data, Scatter
 from mathaide.visuals.fields import Field, Slopes, SpaceField
+from mathaide.visuals.learning import LEARNING, Learning
 from mathaide.visuals.fourier import Fourier
 from mathaide.visuals.limit import Limit
 from mathaide.visuals.matrices import Matrices
@@ -26,7 +27,7 @@ from mathaide.visuals.vectors import Vectors
 
 VISUALS = {v.kind: v for v in (Plot, Taylor, Tangent, Riemann, Fourier, Limit, Vectors, Matrices, FlatShapes,
                               Data, Scatter, Distribution, Sampling, Test, Bayes,
-                              Several, Pieces, Curve, Polar, Implicit, Contour, Surface, SpaceCurve, Field, Slopes, ComplexMap, NumberLine, Venn, Fractal, Counting)}
+                              Several, Pieces, Curve, Polar, Implicit, Contour, Surface, SpaceCurve, Field, Slopes, ComplexMap, NumberLine, Venn, Fractal, Counting, Learning)}
 
 
 def visual_for(kind: str, params: dict):
@@ -42,6 +43,8 @@ def visual_for(kind: str, params: dict):
         return CHARTS[params.get("chart", "bars")]
     if kind == "counting":
         return COUNTING[params.get("about", "choose")]
+    if kind == "learning":
+        return LEARNING[params.get("about", "mlp")]
     if kind == "sampling":
         return SAMPLING[params.get("about", "means")]
     if kind == "shape" and "group" in params:
@@ -61,7 +64,7 @@ def examples_for(kind: str, params: dict) -> list[dict]:
         # The clearest cross product has both vectors on the floor and the result straight up.
         first = [[(2.0, 0.0, 0.0), (1.0, 1.5, 0.0)]] if params.get("operation") == "cross" else []
         return [dict(vectors=v) for v in first + SPACE_VECTORS]
-    if kind in ("data", "sampling", "counting"):
+    if kind in ("data", "sampling", "counting", "learning"):
         key = "chart" if kind == "data" else "about"
         return [e for e in VISUALS[kind].examples if params.get(key) in (None, e[key])]
     if kind == "shape":

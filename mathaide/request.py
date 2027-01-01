@@ -22,6 +22,7 @@ from mathaide.counting import CountError, read_counting
 from mathaide.examples import LARGEST, as_rows, describe, grow, matrix_examples
 from mathaide.graphs import GraphError, read_graph
 from mathaide.groups import read_group
+from mathaide.learning import LearnError, read_learning
 from mathaide.shapes import ShapeError, read_shape
 from mathaide.stats import StatsError, read_stats
 
@@ -147,6 +148,13 @@ def parse(text: str) -> Request:
         s = re.sub(pattern, new, s)
 
     p = req.params
+    try:
+        found = read_learning(s, _expression)
+    except LearnError as error:
+        raise RequestError(str(error)) from error
+    if found is not None:
+        req.kind, req.params = found
+        return req
     try:
         found = read_counting(s)
     except CountError as error:
