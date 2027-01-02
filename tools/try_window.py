@@ -94,5 +94,10 @@ show("venn diagram")
 before = stage.visual.chosen()
 drag(stage.visual.plane.to_screen(-2.0, 0)[0], 0, 0)
 assert stage.visual.chosen() != before, "clicking the set did nothing"
+show("right triangle")
+link = stage.visual.linked.links[0]
+drag((link.left + (link.place.value - link.low) / (link.high - link.low) * (link.right - link.left), link.row), -60, 0)
+print("angle A: 90 ->", round(link.variable.get(), 1))
+assert 40 < link.variable.get() < 85
 window.destroy()
 print("the window works")

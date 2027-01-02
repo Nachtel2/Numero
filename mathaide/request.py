@@ -18,6 +18,7 @@ from sympy.parsing.sympy_parser import (
 )
 
 from mathaide.analysis import x
+from mathaide.constants import entries, in_numbers, mentions_i, read_constants, spelled_out
 from mathaide.counting import CountError, read_counting
 from mathaide.examples import LARGEST, as_rows, describe, grow, matrix_examples
 from mathaide.graphs import GraphError, read_graph
@@ -146,6 +147,7 @@ def parse(text: str) -> Request:
     s = re.sub(r"(\d)(st|nd|rd|th)\b", r"\1", s)
     for pattern, new in WORDS:
         s = re.sub(pattern, new, s)
+    s = spelled_out(s)
 
     p = req.params
     try:
@@ -163,7 +165,7 @@ def parse(text: str) -> Request:
         req.kind, req.params = found
         return req
     try:
-        graph = read_graph(s, _expression, _find_function)
+        graph = read_constants(s, _expression) or read_graph(s, _expression, _find_function)
     except GraphError as error:
         raise RequestError(str(error)) from error
     if graph is not None:
@@ -177,7 +179,7 @@ def parse(text: str) -> Request:
         req.kind, req.params = found
         return req
     try:
-        shape = read_group(s) or read_shape(s)
+        shape = read_group(in_numbers(s)) or read_shape(in_numbers(s))
     except ShapeError as error:
         raise RequestError(str(error)) from error
     if shape is not None:
@@ -281,6 +283,10 @@ def parse(text: str) -> Request:
 def _read_linear(s: str, req: Request):
     """Vectors and matrices: (1, 2), [[1, 2], [3, 4]], "matrix 1 2 3 4", "a 3x3 rotation"."""
     p = req.params
+    try:
+        s = entries(s, _expression)
+    except GraphError as error:
+        raise RequestError(str(error)) from error
     about_vector = re.search(r"\bvectors?\b", s)
     several = re.search(r"\b2 (\S+ )?matrices\b", s)
     s, sizes, axis = _read_sizes(s, req.kind)
@@ -509,6 +515,8 @@ def _find_function(s: str, relaxed: bool) -> sp.Expr | None:
     visual is known. A named thing we don't recognise is always refused, so
     "taylor of blorp" never quietly turns into some other function.
     """
+    if mentions_i(s):  # i would be taken for somebody talking, and left out
+        raise NotUnderstood("I couldn't read that with i in it. Try: plot e^(ix), or 3 + 2i")
     s = re.sub(r"\bf ?\( ?x ?\)\s*=?|\by\s*=", " ", s)
     for pattern, maths in NAMED:
         s = re.sub(pattern, f" {maths} ", s)

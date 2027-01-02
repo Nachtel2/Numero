@@ -17,6 +17,7 @@ from mathaide.pieces import Choice, Eased, EasedPoint, Fill, Slider, Stroke, cir
 from mathaide.request import RequestError
 from mathaide.venn import FRAME, LETTERS, SHAPES, holds, label_spots, outline
 from mathaide.venn import MOST as MOST_SETS
+from mathaide.linked import Variable, coordinates, degrees
 from mathaide.visuals.base import TipHandle
 from mathaide.visuals.graphs import Graph, fit, short
 
@@ -73,6 +74,11 @@ class ComplexMap(Graph):
                 torn = np.abs(np.diff(out)) > 4 * np.abs(self.slope(middle) * np.diff(line)) + 1e-3  # across a branch cut
                 self.images.append((line, out, torn))
         self.plane.look_at(params.get("interval") or (-6.0, 6.0))
+
+    def variables(self):
+        if len(self.points) == 1:
+            return complex_parts(self.points[0], "$z$", polar=True)
+        return [v for k, p in enumerate(self.points) for v in complex_parts(p, f"$z_{k + 1}$")]
 
     def grown(self, request):
         if self.map is not None:
@@ -251,6 +257,46 @@ class NumberLine(Graph):
             for _ in range(change.many):
                 spots.append(next(v for v in (0.0, *(s * k for k in range(1, 20) for s in (1.0, -1.0))) if all(abs(v - s) > 0.4 for s in spots)))
         return ({"inequality": rule} if rule else {}) | ({"points": spots} if spots or not rule else {}), note
+
+    def variables(self):
+        several = len(self.points) > 1
+        out = [Variable(f"point {k + 1}" if several else "point", lambda p=p: float(p.target[0]), lambda v, p=p: p.set((v, 0.0)))
+               for k, p in enumerate(self.points)]
+
+        def move(i, k, j):
+            def run(value):
+                before = self.rule
+                chain = [list(piece) for piece in before[i]]
+                chain[k][j] = sp.nsimplify(round(value, 6))
+                self.rule = [*before[:i], [tuple(piece) for piece in chain], *before[i + 1:]]
+                stretches = self.solve() if self.in_order() else []
+                if not stretches:
+                    self.rule = before
+                    raise RequestError("Nothing would be left.")
+                self.stretches = stretches
+                self.asked["inequality"] = self.rule
+                self.dirty = True
+            return run
+        ends = [(i, k, j) for i, chain in enumerate(self.rule or []) if not isinstance(chain, str)
+                for k, piece in enumerate(chain) for j in (0, 2) if getattr(piece[j], "is_number", False)]
+        return out + [Variable("number" if len(ends) == 1 else f"number {n + 1}", lambda i=i, k=k, j=j: float(self.rule[i][k][j]), move(i, k, j)) for n, (i, k, j) in enumerate(ends)]
+
+    def in_order(self) -> bool:
+        """Whether each number is still on its own side of the one after it, as in -1 < x <= 3."""
+        pairs = [(a, b) for chain in self.rule if not isinstance(chain, str) for a, b in zip(chain, chain[1:])]
+        return not any(a[0].is_number and b[2].is_number and ((a[0] >= b[2]) if a[1] in ("<", "<=") else (a[0] <= b[2])) for a, b in pairs)
+
+    def remake(self):
+        return self.made_from | ({"inequality": self.rule} if self.rule else {})
+
+    def snapshot(self):
+        return super().snapshot(), self.rule, self.stretches
+
+    def restore(self, saved):
+        kept, self.rule, self.stretches = saved
+        if self.rule:
+            self.asked["inequality"] = self.rule
+        super().restore(kept)
 
     def truth(self, values, slack=0.0):
         """Where the inequality holds; `slack` settles what counts as equal."""
@@ -596,6 +642,20 @@ def rgb(colour: str, alpha=False):
 SKY = ("#0B1030", "#1D3C78", "#2E7FB8", "#58C4DD", "#CDEFF5", "#FFE7A8", "#FFD166", "#E8743B", "#4A1530")
 
 
+def complex_parts(point, name, polar=False) -> list[Variable]:
+    """Sliders for a complex number's two parts, and perhaps its size and angle."""
+    out = coordinates(point, [f"{name} real", f"{name} imaginary"])
+    if not polar:
+        return out
+
+    def put(size=None, turn=None):
+        z = complex(*point.target)
+        z = (abs(z) if size is None else size) * np.exp(1j * (np.angle(z) if turn is None else np.radians(turn)))
+        point.set((z.real, z.imag))
+    return [*out, Variable(f"size of {name}", lambda: abs(complex(*point.target)), lambda v: put(size=v), signed=False),
+            Variable("angle", lambda: float(np.degrees(np.angle(complex(*point.target)))), lambda v: put(turn=v), -180.0, 180.0, 1.0, show=degrees)]
+
+
 class Fractal(Graph):
     """The Mandelbrot set, Julia sets, and which root Newton's method finds."""
     kind = "fractal"
@@ -683,6 +743,11 @@ class Fractal(Graph):
         escape = self.steps_from(complex(*self.points[0].target), 400)
         said = "never escapes: in the set" if abs(escape[-1]) <= 4 else f"escapes after {len(escape) - 1} steps"
         return [said, wide, "", "drag the dot, scroll to zoom"]
+
+    def variables(self):
+        if self.which == "newton":
+            return [v for k, p in enumerate(self.points) for v in coordinates(p, [f"root {k + 1} real", "imaginary"])]
+        return coordinates(self.points[0], ["$c$ real", "$c$ imaginary"], -2.0, 2.0, 0.005, across=1)
 
     def carry_over(self):
         spots = [complex(*p.target) for p in self.points]

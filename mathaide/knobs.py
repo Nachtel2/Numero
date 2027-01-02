@@ -59,6 +59,7 @@ def _clean(text: str) -> str:
     s = _plain(text)
     s = re.sub(rf"(?<![\w.])(-?\d+(?:\.\d+)?)? ?\*? ?\bpi\b(?: ?(?:/|over) ?(\d+))?",
                lambda m: f"{float(m[1] or 1) * np.pi / float(m[2] or 1):.10f}", s)
+    s = re.sub(r"(\b(?:to|by|is|equals?|at) |= ?)(\d+(?:\.\d+)?)? ?\b(e|tau)\b(?! ?[-+*/^(])", lambda m: f"{m[1]}{float(m[2] or 1) * (np.e if m[3] == 'e' else 2 * np.pi):.10f}", s)
     s = re.sub(r"\bnegative (?=\d)", "-", s)
     return re.sub(r"\b(?:the )?origin\b", "0", s)
 

@@ -7,6 +7,7 @@ from mathaide.analysis import number
 from mathaide.edits import Part
 from mathaide.examples import describe, matrix_examples
 from mathaide.pieces import Choice, EasedPoint, Fill, Slider, Stroke, text
+from mathaide.linked import Variable, coordinates
 from mathaide.request import RequestError
 from mathaide.visuals.base import Editable, TipHandle, Visual
 from mathaide.visuals.vectors import ORIGIN, column
@@ -42,6 +43,24 @@ class MatrixVisual(Editable, Visual):
             for letter, c in zip("ijk", self.columns[0]):
                 parts[letter] = Part(f"{letter}-hat", lambda c=c: c.target, c.set)
         return parts
+
+    def variables(self):
+        """The entries laid out as they're written, then the vector and where it lands."""
+        out = []
+        for letter, columns in zip("ab", self.columns):
+            cells = [coordinates(c, [f"${letter}_{{{i + 1}{j + 1}}}$" for i in range(len(c.parts))], across=len(columns)) for j, c in enumerate(columns)]
+            out += [column[i] for i in range(len(cells[0])) for column in cells]
+        names = "xyz"
+        out += coordinates(self.vector, [f"$v_{names[i]}$" for i in range(self.size[1])], across=self.size[1])
+
+        def land(i):
+            def run(value):
+                wanted = self.total() @ self.vector.target
+                wanted[i] = value
+                self.aim_result(wanted)
+            return run
+        result = "(ABv)" if self.product else "(Av)"
+        return out + [Variable(f"${result}_{names[i]}$", lambda i=i: float((self.total() @ self.vector.target)[i]), land(i), across=self.size[0]) for i in range(min(self.size[0], 3))]
 
     def column_names(self):
         return [] if self.product else list("ijk"[:self.size[1]])

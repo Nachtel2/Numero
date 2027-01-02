@@ -8,6 +8,7 @@ from mathaide import style
 from mathaide.edits import Part
 from mathaide.analysis import Function, number, x
 from mathaide.knobs import Knob
+from mathaide.linked import ROW, TIGHT, Linked, Variable
 from mathaide.pieces import Fill, Plane, Stroke, circle, corners, formula, text
 from mathaide.request import RequestError
 
@@ -53,13 +54,33 @@ class Visual:
         self.formula_built = Fill(style.ACCENT)
         self.notes = Fill(style.MUTED)
         self._written = None
+        self.linked = Linked(self)
+        self.laid_out = None
 
         self.setup(params)
+        self.linked.refresh()
+        self.lay_out(0)
+
+    def lay_out(self, lines: int):
+        """Place the controls, then the linked sliders, closer together if it takes that to leave room for the notes."""
+        own = [control.height for control in self.controls]
+        tight = [min(control.height, control.tight) for control in self.controls]
+        rows = self.linked.rows()
+        now = (own, [len(row) for row in rows], [link.variable.label for link in self.linked.links], max(lines, 3))
+        if now == self.laid_out:
+            return
+        self.laid_out = now
+        room = style.SIDE[3] + 3.5 - 0.27 * now[-1]
+        most, least = sum(own) + ROW * len(rows), sum(tight) + TIGHT * len(rows)
+        self.squeeze = float(np.clip((most - room) / max(most - least, 1e-9), 0, 1)) if rows else 0.0
         top = style.SIDE[3]
-        for control in self.controls:
+        for control, height, least in zip(self.controls, own, tight):
             control.place(top)
-            top -= control.height
-        self.notes_top = top - 0.15
+            top -= height + self.squeeze * (least - height)
+        height = ROW + self.squeeze * (TIGHT - ROW)
+        fitting = min(len(rows), max(0, int((top + 3.5 - 0.27 * min(now[-1], 3)) / height + 1e-6)))
+        self.linked.place(top, height, fitting)
+        self.notes_top = top - height * fitting - 0.15
 
     # -- For subclasses ------------------------------------------------------
 
@@ -99,6 +120,14 @@ class Visual:
         """Lines of text beneath the controls."""
         return []
 
+    def variables(self) -> list[Variable]:
+        """Numbers on the screen that aren't controls, to have small sliders of their own. Those at the end
+        are left out if there's no room."""
+        return []
+
+    def let_go(self):
+        """One of those sliders has been let go of."""
+
     def grab(self, point):
         """Return something with .drag(point) if the point is on a handle."""
         return None
@@ -112,7 +141,7 @@ class Visual:
     def mobjects(self) -> list:
         controls = [m for c in self.controls for m in c.mobjects]
         return [*self.plane.mobjects, *self.under, *self.over,
-                self.heading, self.formula_main, self.formula_built, self.notes, *controls]
+                self.heading, self.formula_main, self.formula_built, self.notes, *controls, *self.linked.mobjects]
 
     def accept(self, params: dict, *allowed: str):
         extra = set(params) - set(allowed) - {"function"}
@@ -125,6 +154,9 @@ class Visual:
             if moved:
                 control.draw()
         moving += [value.step(dt) for value in self.eased]
+        if self.linked.refresh():
+            self.dirty = True
+        moving.append(self.linked.step(dt))
         if self.reveal < 1:
             self.reveal = min(1.0, self.reveal + dt / 0.7)
             self.dirty = True
@@ -138,6 +170,9 @@ class Visual:
     def _write(self):
         main, built = self.formulas()
         lines = self.readout()
+        self.lay_out(len([line for line in lines if line]))
+        if self.squeeze:
+            lines = [line for line in lines if line]
         if self._written == (main, built, lines):  # typesetting is the slowest part
             return
         self._written = (main, built, lines)
@@ -199,6 +234,12 @@ class Editable:
         self.fit()
         self.dirty = True
 
+    def let_go(self):
+        self.after_edit()
+
+    def before_drag(self):
+        return {name: np.array(p.get(), float) for name, p in self.parts().items() if name != "Av"}
+
 
 class Adjustable:
     """For visuals whose controls can be changed by talking about them; see knobs.py."""
@@ -223,6 +264,10 @@ class Adjustable:
         plane = self.plane
         return ([(c, c.target, c.low, c.high) if hasattr(c, "target") else (c, c.value) for c in self.controls],
                 plane.remember())
+
+    def before_drag(self):
+        """What "undo" goes back to."""
+        return self.snapshot()
 
     def restore(self, saved):
         controls, view = saved
@@ -283,7 +328,7 @@ class Plot(Adjustable, Visual):
     def mobjects(self) -> list:
         controls = [m for c in self.controls for m in c.mobjects]
         return [*self.plane.mobjects, *self.under, self.curve, *self.over, self.probe, self.probe_dots,
-                self.heading, self.formula_main, self.formula_built, self.notes, *controls]
+                self.heading, self.formula_main, self.formula_built, self.notes, *controls, *self.linked.mobjects]
 
     def frame(self, centre: float, interval=None):
         """Start with equal scales on both axes, centred on the point of interest."""

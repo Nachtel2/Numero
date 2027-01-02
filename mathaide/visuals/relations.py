@@ -10,6 +10,7 @@ from mathaide.analysis import x
 from mathaide.graphs import Many, latex, y
 from mathaide.growing import LIMITS, RULES, colour_index, keep_all_but, read_change, read_function, read_relations, room_for
 from mathaide.knobs import Knob
+from mathaide.linked import coordinates
 from mathaide.pieces import Choice, EasedPoint, Fill, Slider, Stroke, circle, corners, text, text_width, tick_label, ticks
 from mathaide.request import RequestError
 from mathaide.visuals.base import TipHandle
@@ -240,6 +241,9 @@ class Contour(Graph):
     keeps = ("height",)
     most = 14
     examples = [dict(height=h) for h in ((x**2 + y**2) / 4, x * y / 2, sp.sin(x) + sp.cos(y), 3 * sp.exp(-(x**2 + y**2) / 4))]
+
+    def variables(self):
+        return coordinates(self.at, ["point $x$", "point $y$"])
 
     def setup(self, params):
         self.accept(params, *self.keeps, "interval")

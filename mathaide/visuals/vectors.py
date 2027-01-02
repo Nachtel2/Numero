@@ -7,6 +7,7 @@ from mathaide.analysis import number
 from mathaide.edits import Part
 from mathaide.growing import keep_all_but, numbers_in, read_change, room_for
 from mathaide.pieces import Choice, EasedPoint, Fill, Slider, Stroke, text
+from mathaide.linked import Variable, coordinates, degrees
 from mathaide.request import RequestError
 from mathaide.visuals.base import Editable, TipHandle, Visual
 
@@ -95,6 +96,49 @@ class Vectors(Editable, Visual):
                 slider.set(value[0])
             parts[f"scale {letter}"] = Part(f"scale {letter}", lambda slider=slider: np.array([slider.target]), move)
         return parts
+
+    def variables(self):
+        if not self.tips:
+            return []
+        names = LETTERS[:len(self.tips)]
+        out = [v for name, tip in zip(names, self.tips) for v in coordinates(tip, [f"${name}_{axis}$" for axis in "xyz"[:self.dims]], across=self.dims)]
+
+        def stretch(tip):
+            def run(length):
+                now = tip.target
+                if not np.linalg.norm(now):
+                    now[0] = 1.0
+                tip.set(now * length / np.linalg.norm(now))
+            return run
+        if len(self.tips) <= 2:
+            out += [Variable(f"length $|{name}|$", lambda t=tip: float(np.linalg.norm(t.target)), stretch(tip), signed=False) for name, tip in zip(names, self.tips)]
+        if self.pair:
+            out.append(Variable("angle between", self.angle, self.open_to, 0.0, 180.0, 1.0, 1, show=degrees))
+        return out
+
+    def angle(self) -> float:
+        u, v = (t.target for t in self.tips)
+        size = np.linalg.norm(u) * np.linalg.norm(v)
+        return float(np.degrees(np.arccos(np.clip(u @ v / size, -1, 1)))) if size else 0.0
+
+    def open_to(self, wanted):
+        """Turn v, in the plane the two are in, until it's this far from u."""
+        u, v = (t.target for t in self.tips)
+        if not np.linalg.norm(u) or not np.linalg.norm(v):
+            raise RequestError("A zero vector has no direction to turn.")
+        along = u / np.linalg.norm(u)
+        aside = v - (v @ along) * along
+        if np.linalg.norm(aside) < 1e-3 * np.linalg.norm(v):  # in line, so any way round will do: keep to the last
+            aside = self.last_aside if self.last_aside is not None else np.array([-along[1], along[0], *[0.0] * (self.dims - 2)])
+            aside = aside - (aside @ along) * along
+            if np.linalg.norm(aside) < 1e-6:
+                aside = np.eye(self.dims)[int(np.argmin(np.abs(along)))]
+                aside = aside - (aside @ along) * along
+        aside = self.last_aside = aside / np.linalg.norm(aside)
+        t = np.radians(wanted)
+        self.tips[1].set(np.linalg.norm(v) * (np.cos(t) * along + np.sin(t) * aside))
+
+    last_aside = None
 
     def check(self, vectors):
         if any(len(v) != self.dims for v in vectors):

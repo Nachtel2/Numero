@@ -11,6 +11,7 @@ from mathaide import style
 from mathaide.analysis import Function, x
 from mathaide.edits import N, _number
 from mathaide.knobs import Knob
+from mathaide.linked import Variable
 from mathaide.pieces import Choice, EasedPoint, Fill, Slider, Stroke, circle, corners, dashes, rectangle, text, text_width
 from mathaide.request import RequestError
 from mathaide.stats import MOST_VALUES, correlated, fences, line_of_fit, modes, plain, quartiles
@@ -138,6 +139,25 @@ class Data(Chart):
             self.own = True
         except RequestError:
             pass
+
+    def variables(self):
+        """Every value, if there are few enough to take in."""
+        n = len(self.numbers)
+        if self.source is not None or n > 18:
+            return []
+
+        def put(i):
+            def run(value):
+                numbers = self.numbers.copy()
+                numbers[i] = value
+                self.put_numbers(numbers)
+                self.own = True
+            return run
+        low = 0.0 if self.numbers.min() >= 0 else None
+        names = self.names if len(self.names) == n else [f"{self.called} {i + 1}" for i in range(n)]
+        return [Variable(name, lambda i=i: float(self.numbers[i]), put(i), low, across=2 if n <= 8 else 3) for i, name in enumerate(names)]
+
+    called = "value"
 
     sideways = False  # values run along the bottom rather than up
 
@@ -831,6 +851,20 @@ class Scatter(Chart):
         pairs = self.pairs.copy()
         pairs[i] = np.round([xv, yv], 1 if np.ptp(self.plane.remember()[0]) < 40 else 0)
         self.put_pairs(pairs)
+
+    def variables(self):
+        """Both numbers of every point, if there are few enough to take in."""
+        if self.made_up or len(self.pairs) > 8:
+            return []
+
+        def put(i, j):
+            def run(value):
+                pairs = self.pairs.copy()
+                pairs[i, j] = value
+                self.put_pairs(pairs)
+            return run
+        return [Variable(f"{name} of point {i + 1}", lambda i=i, j=j: float(self.pairs[i, j]), put(i, j), 0.0 if self.pairs[:, j].min() >= 0 else None)
+                for i in range(len(self.pairs)) for j, name in enumerate("xy")]
 
     def put_pairs(self, pairs):
         if len(pairs) != len(self.pairs):

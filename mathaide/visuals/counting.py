@@ -17,6 +17,7 @@ from mathaide.counting import MOST, listing
 from mathaide.edits import N
 from mathaide.growing import keep_all_but, read_change
 from mathaide.knobs import Knob
+from mathaide.linked import Variable
 from mathaide.pieces import Choice, Eased, Fill, Slider, Stroke, arrow, circle, corners, dashes, join, rectangle, surround, text, text_width
 from mathaide.request import RequestError
 from mathaide.visuals.chance import set_slider
@@ -1621,6 +1622,14 @@ class Overlap(Counting):
     def update(self, params):
         super().update(params)
         self.divisors = tuple(params.get("divisors", self.divisors))
+
+    def variables(self):
+        def put(i):
+            def run(value):
+                self.divisors = self.allowed([round(value) if k == i else d for k, d in enumerate(self.divisors)])
+                self.dirty = True
+            return run
+        return [Variable(f"{'ABCDE'[i]}: multiples of", lambda i=i: self.divisors[i], put(i), 2.0, 20.0, 1.0) for i in range(len(self.divisors))]
 
     def spot(self, inside) -> tuple[float, float, float]:
         """Where a part's number goes, and its size."""

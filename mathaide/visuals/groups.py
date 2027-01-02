@@ -8,6 +8,7 @@ import numpy as np
 from mathaide import style
 from mathaide.groups import LETTERS, Group, plain_names, make_group, member_words
 from mathaide.knobs import Knob
+from mathaide.linked import Variable, brief, degrees
 from mathaide.request import RequestError
 from mathaide.shapes import BIGGEST, ShapeError
 from mathaide.visuals.shapes import BIGGER, SMALLER, FlatShapes, SolidShapes, strip_units, turns_view
@@ -50,15 +51,16 @@ class Together:
                 self.change(self.settled)
         super().step(dt)
 
-    def _member_knobs(self, i):
-        """(token, Dim or Measure, Knob) for each number of one member."""
+    def _member_knobs(self, i, fitting=False):
+        """(token, Dim or Measure, Knob) for each number of one member; `fitting` stops at the edge of the outer shape."""
         shape, name, letter = self.shape.members[i], self.shape.names[i], LETTERS[i]
 
         def put(change):
             def run(v):
                 try:
                     d = self.sizes()
-                    self.change(d | {f"{letter}{k}": x for k, x in (self.shape.of(i, d) | change(self.shape.of(i, d), v)).items()})
+                    wanted = d | {f"{letter}{k}": x for k, x in (self.shape.of(i, d) | change(self.shape.of(i, d), v)).items()}
+                    self.change(self.shape.settle(self.settled, wanted, clamp=True) if fitting else wanted)
                 except ShapeError as error:
                     raise RequestError(str(error)) from error
             return run
@@ -77,6 +79,17 @@ class Together:
         token = f"member{letter}size"
         whole = Knob(f"{name} size", rf"\b{token}\b", lambda: 1.0, put(lambda d, v: shape.grown(d, v)), 1e-3, BIGGEST, nudge=None, more=BIGGER, less=SMALLER)
         return [*both, (token, None, whole)]
+
+    def variables(self):
+        """Each shape's area or volume, and the angles of triangles."""
+        out = []
+        for i in range(len(self.shape.members)):
+            for _, m, knob in self._member_knobs(i, fitting=True):
+                angle = getattr(m, "high", 0) == 180
+                if m is not None and hasattr(m, "put") and (angle or re.fullmatch(r".* (?:area|volume)", knob.name) and "surface" not in knob.name):
+                    label = f"{self.shape.names[i]} {m.label.split()[1]}" if angle else knob.name
+                    out.append(Variable(label, knob.get, knob.put, *((1.0, 179.0, 1.0) if angle else (None, None, None)), signed=False, show=degrees if angle else brief))
+        return out
 
     def knobs(self):
         everything = Knob("size", r"\b(?:the )?(?:whole |entire )?(?:size|everything|both|all)\b", lambda: 1.0,

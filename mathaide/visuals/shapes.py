@@ -7,6 +7,7 @@ import numpy as np
 
 from mathaide import manim, style
 from mathaide.knobs import Knob
+from mathaide.linked import Variable, degrees
 from mathaide.pieces import Eased, EasedPoint, Fill, Slider, Stroke, circle, corners, surround, text
 from mathaide.request import RequestError
 from mathaide.shapes import AMOUNT, BIGGEST, LISTED, MEASURE, MOST_SIDES, NAMES, SHAPES, ShapeError, values
@@ -101,22 +102,33 @@ class Shapes(Adjustable, Visual):
         def put(key):
             return lambda v: self.change(self.sizes() | {key: v})
 
-        def measure(m):
-            def run(v):
-                try:
-                    self.change(m.put(self.sizes(), v))
-                except ShapeError as error:
-                    raise RequestError(str(error)) from error
-            return run
         size = Knob("size", r"\b(?:the )?(?:whole |entire )?size\b", lambda: 1.0,
                     lambda v: self.change(self.shape.grown(self.sizes(), v)), 1e-3, BIGGEST, nudge=None, more=BIGGER, less=SMALLER)
         own = [Knob(re.sub(r" \$.*", "", dim.label), rf"(?:\bthe )?(?:{dim.words})", lambda k=key: self.sliders[k].target, put(key),
                     0.01 if dim.length and dim.low > 0 else dim.low if not dim.length else -BIGGEST,
                     BIGGEST if dim.length else MOST_SIDES, whole=not dim.length, nudge=None if dim.length and dim.low > 0 else 1.0, more=dim.more, less=dim.less)
                for key, dim in self.shape.dims.items()]
-        worked_out = [Knob(self._word(m), rf"(?:\bthe )?(?:{m.words})", lambda m=m: m.get(self.sizes()), measure(m), 1e-3, m.high, nudge=None)
+        worked_out = [Knob(self._word(m), rf"(?:\bthe )?(?:{m.words})", lambda m=m: m.get(self.sizes()), self.setter(m), 1e-3, m.high, nudge=None)
                       for m in self.shape.measures()]
         return [size, *worked_out, *own] if self.shape.name != "polygon" else [size, *own, *worked_out]
+
+    def setter(self, m):
+        """Changes the sizes so that a measure becomes a given number."""
+        def run(v):
+            try:
+                self.change(m.put(self.sizes(), v))
+            except ShapeError as error:
+                raise RequestError(str(error)) from error
+        return run
+
+    def variables(self):
+        """Angles first and the full width of the panel, then sides, then everything else."""
+        found = [(self._word(m) if m.label is None else m.label, m) for m in self.shape.measures() if m.label != ""]
+        angle = lambda m: m.high == 180
+        out = [Variable(label, lambda m=m: m.get(self.sizes()), self.setter(m), 1.0, 179.0, 1.0, 1, show=degrees) for label, m in found if angle(m)]
+        sides = [pair for pair in found if pair[0].startswith("side $")]
+        out += [Variable(label, lambda m=m: m.get(self.sizes()), self.setter(m), across=3, signed=False) for label, m in sides]
+        return out + [Variable(label, lambda m=m: m.get(self.sizes()), self.setter(m), signed=False) for label, m in found if not angle(m) and (label, m) not in sides]
 
     @staticmethod
     def _word(m):

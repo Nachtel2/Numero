@@ -3,6 +3,7 @@ import numpy as np
 import pytest
 import sympy as sp
 
+from mathaide import style
 from mathaide.analysis import x
 from mathaide.graphs import y
 from mathaide.request import parse
@@ -206,6 +207,51 @@ def test_surface_views(stage):
     stage.submit("slice at 4")
     run(stage, 60)
     assert visual.show.value == "level" and visual.cut.value == pytest.approx(4, abs=0.1)
+
+
+@pytest.mark.parametrize("request_", ["paraboloid", "saddle", "egg box", "z = sin(x) y"])
+def test_dragging_the_height_shows_the_cut(stage, request_):
+    visual = ask(stage, request_)
+    left, right = style.SIDE[:2]
+    for share in (0.3, 0.7):
+        point = np.array([left + share * (right - left), visual.cut.row, 0.0])
+        stage.on_mouse_press(point, 1, 0)
+        stage.on_mouse_drag(point, np.zeros(3), 1, 0)
+        stage.on_mouse_release(point, 1, 0)
+        run(stage)
+        assert visual.show.value == "level" and len(visual.slice.get_points())
+        drawn = visual.slice.get_points()[:, 2] * visual.plane.scale.value / visual.stretch
+        assert np.median(drawn) == pytest.approx(visual.cut.target, abs=0.1) and visual.cut.target == pytest.approx(visual.cut.low + share * (visual.cut.high - visual.cut.low), abs=0.1)
+
+
+@pytest.mark.parametrize("requests, a, b", [
+    (["paraboloid"], 0.25, 0.25), (["paraboloid", "set a to 1"], 1, 0.25), (["paraboloid", "set a to 1 and b to 0.5"], 1, 0.5), (["paraboloid", "make b -0.5"], 0.25, -0.5), (["paraboloid", "double a"], 0.5, 0.25), (["paraboloid", "set a and b to 2"], 2, 2),
+    (["paraboloid", "make it steeper"], 0.375, 0.375), (["paraboloid", "make the paraboloid wider"], 0.125, 0.125), (["paraboloid", "make it narrower along y"], 0.25, 0.375), (["paraboloid", "make it flatter in the x direction"], 0.125, 0.25), (["paraboloid", "set a to 0 and b to 0"], 0, 0),
+    (["paraboloid with a = 1 and b = 2"], 1, 2), (["saddle", "set the second value to 1"], 0.25, 1), (["z = 4 - x^2 - 3y^2"], -1, -3), (["paraboloid", "set a to 1", "undo"], 0.25, 0.25), (["paraboloid", "set a to 1", "reset"], 0.25, 0.25)])
+def test_two_values_of_a_paraboloid(stage, requests, a, b):
+    visual = ask(stage, *requests, frames=60)
+    assert [s.target for s in visual.sizes] == pytest.approx([a, b])
+    at = visual.trimmed
+    assert at[..., 2] == pytest.approx(visual.squares.c + a * at[..., 0] ** 2 + b * at[..., 1] ** 2, abs=1e-3)
+    assert np.abs(at[..., 2] - visual.squares.c).max() <= visual.limit + 1e-6  # never out of the box
+    assert all(np.isfinite(visual.sheet.data[key]).all() for key in ("point", "du_point", "dv_point")) and np.isfinite(visual.mesh.get_points()).all()
+
+
+def test_other_views_follow_the_two_values(stage):
+    visual = ask(stage, "paraboloid", "set a to 1 and b to 0.5", "show the tangent plane")
+    assert float(visual.fx(1, 1)) == 2 and float(visual.fy(1, 1)) == 1
+    stage.submit("show the contour map")
+    run(stage)
+    assert stage.visual.kind == "contour" and stage.visual.asked["height"].equals(x**2 + y**2 / 2)
+    assert not hasattr(ask(stage, "egg box"), "sizes")
+
+
+def test_a_changed_paraboloid_is_saved(stage):
+    import json
+    before = ask(stage, "paraboloid", "set a to 1.3", "slice at 2")
+    after = stage.unpacked(json.loads(json.dumps(stage.packed())))[0][0].visual
+    assert [s.target for s in after.sizes] == [1.3, 0.25] and after.show.value == "level"
+    assert after.sheet.data["point"] == pytest.approx(before.sheet.data["point"], abs=0.01) and after.formulas() == before.formulas()
 
 
 def test_poles_leave_holes_in_a_surface(stage):

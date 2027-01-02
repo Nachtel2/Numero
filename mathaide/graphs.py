@@ -446,6 +446,9 @@ def read_space(r: Reader):
         return "spacecurve", {}
     named = r.named(HEIGHTS) if contour or surface or three or re.search(r"\b(?:saddle|paraboloid|sombrero|mexican hat|ripples|egg ?(?:box|carton|crate))\b", r.s) else None
     if named:
+        if named[1] == "Paraboloid":  # "with a = 1 and b = 2"
+            sizes = {m[1]: sp.Rational(m[2]) for m in re.finditer(r"\b([ab]) ?(?:=|equals?(?: to)?|is|of|as) ?(-?\d*\.?\d+)", r.s)}
+            named = (*named[:2], sizes.get("a", sp.Rational(1, 4)) * x**2 + sizes.get("b", sp.Rational(1, 4)) * y**2)
         return "contour" if contour else "surface", {"height": named[2]} | ({} if contour else {"name": named[1]})
     rest = re.sub(r"\bz ?=|\bf ?\( ?x ?, ?y ?\) ?=?|\b3 ?-?d(?:imensional)?\b|\bsurfaces?\b|\bheight ?maps?\b|\blevel (?:curves?|sets?|lines?)\b|\bcontours?(?: (?:maps?|plots?|lines?|diagrams?|graphs?))?\b|\btopographic\w*(?: maps?)?\b|\biso(?:lines?|bars?)\b", " ", r.s)
     told = contour or surface or re.search(r"\bz ?=.*(?<![a-z])[xy](?![a-z])|\bf ?\( ?x ?, ?y ?\)", r.s) or (three and re.search(r"\b(?:graph|plot|function|surface|chart)\b", r.s))

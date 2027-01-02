@@ -483,6 +483,7 @@ class Slider(Eased):
         self.mobjects = [self.track, self.filled, self.knob, self.words]
 
     height = 0.88
+    tight = 0.64
 
     def place(self, top):
         self.row = top - 0.62
@@ -518,6 +519,7 @@ class Slider(Eased):
 class Choice:
     """A row of options, one of which is selected."""
     height = 0.88
+    tight = 0.82  # the least it can take up without touching what's below
 
     def __init__(self, label, options: dict[str, object], value):
         self.label, self.options, self.value = label, options, value

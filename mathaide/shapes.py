@@ -41,6 +41,7 @@ class Measure:
     get: object              # sizes -> number
     put: object              # sizes, number -> new sizes
     high: float = np.inf
+    label: str | None = None  # on its slider; worked out from the words if not given, and "" for none
 
 
 def show(value) -> str:
@@ -184,7 +185,8 @@ class Flat(Shape):
 
     def measures(self):
         return [Measure(r"\barea\b", self.area, self.scaled_to(self.area, 2)),
-                Measure(r"\b(?:perimeter|circumference|distance around)\b", self.perimeter, self.scaled_to(self.perimeter, 1))]
+                Measure(r"\b(?:perimeter|circumference|distance around)\b", self.perimeter, self.scaled_to(self.perimeter, 1),
+                        label="circumference" if self.name == "circle" else "perimeter")]
 
     def handles(self, d) -> list[tuple]:
         """(where, (sizes, x, y) -> new sizes) for each corner that can be dragged."""
@@ -265,14 +267,14 @@ class Triangle(Flat):
         return put
 
     def measures(self):
-        sides = [Measure(rf"\bside {s}\b|\b{where} side\b", lambda d, i=i: self.lengths(d)[i], self.set_side(s))
+        sides = [Measure(rf"\bside {s}\b|\b{where} side\b", lambda d, i=i: self.lengths(d)[i], self.set_side(s), label=f"side ${s}$")
                  for i, (s, where) in enumerate((("a", "right"), ("b", "left"), ("c", "bottom")))]
-        corners = [Measure(rf"\bangle (?:at )?{s}\b|\b{where} angle\b", lambda d, s=s: self.corner(d, s), self.set_angle(s), 180)
+        corners = [Measure(rf"\bangle (?:at )?{s}\b|\b{where} angle\b", lambda d, s=s: self.corner(d, s), self.set_angle(s), 180, f"angle ${s.upper()}$")
                    for s, where in (("a", "(?:bottom )?left"), ("b", "bottom right"), ("c", "top"))]
         every = Measure(r"\b(?:(?:all )?(?:the |its )?sides?(?: lengths?)?|edges?)\b", lambda d: float(np.mean(self.lengths(d))),
-                        lambda d, v: self.from_sides(v, v, v))
+                        lambda d, v: self.from_sides(v, v, v), label="")
         longest = Measure(r"\b(?:hypotenuse|longest side)\b", lambda d: max(self.lengths(d)),
-                          lambda d, v: self.grown(d, v / max(self.lengths(d))))
+                          lambda d, v: self.grown(d, v / max(self.lengths(d))), label="")
         return [*sides, *corners, longest, *super().measures(), every]
 
     def given(self, d, numbers, kind):
@@ -357,7 +359,7 @@ class Rectangle(Flat):
     def measures(self):
         def diagonal(d):
             return float(np.hypot(d["width"], d["height"]))
-        return [Measure(r"\bdiagonals?\b", diagonal, self.scaled_to(diagonal, 1)), *super().measures()]
+        return [Measure(r"\bdiagonals?\b", diagonal, self.scaled_to(diagonal, 1), label="diagonal"), *super().measures()]
 
     def formulas(self, d):
         w, h = d["width"], d["height"]
@@ -395,7 +397,7 @@ class Square(Rectangle):
     def measures(self):
         def diagonal(d):
             return d["side"] * np.sqrt(2)
-        return [Measure(r"\bdiagonals?\b", diagonal, self.scaled_to(diagonal, 1)), *Flat.measures(self)]
+        return [Measure(r"\bdiagonals?\b", diagonal, self.scaled_to(diagonal, 1), label="diagonal"), *Flat.measures(self)]
 
     def formulas(self, d):
         s = d["side"]
@@ -491,7 +493,7 @@ class Rhombus(Flat):
         return float(np.hypot(d["width"], d["height"]) / 2)
 
     def measures(self):
-        return [*super().measures(), Measure(r"\b(?:sides?(?: lengths?)?|edges?)\b", self.side, self.scaled_to(self.side, 1))]
+        return [*super().measures(), Measure(r"\b(?:sides?(?: lengths?)?|edges?)\b", self.side, self.scaled_to(self.side, 1), label="side")]
 
     def formulas(self, d):
         return (rf"\mathrm{{area}} = \frac{{1}}{{2}} p q = {show(d['width'] * d['height'] / 2)}",
@@ -722,7 +724,7 @@ class Box(Solid):
         return float(np.linalg.norm(self.whd(d)) / 2)
 
     def measures(self):
-        return [Measure(r"\bdiagonals?\b", lambda d: 2 * self.reach(d), self.scaled_to(lambda d: 2 * self.reach(d), 1)), *super().measures()]
+        return [Measure(r"\bdiagonals?\b", lambda d: 2 * self.reach(d), self.scaled_to(lambda d: 2 * self.reach(d), 1), label="diagonal"), *super().measures()]
 
     def edges(self, d):
         size = self.whd(d)
@@ -860,7 +862,7 @@ class Cone(Cylinder):
             if v <= d["radius"]:
                 raise ShapeError("The slanted side has to be longer than the radius.")
             return d | {"height": float(np.sqrt(v**2 - d["radius"] ** 2))}
-        return [Measure(r"\b(?:slant(?: height| length)?|slanted side)\b", self.slant, put), *super().measures()]
+        return [Measure(r"\b(?:slant(?: height| length)?|slanted side)\b", self.slant, put, label="slant"), *super().measures()]
 
     def edges(self, d):
         return [ring(d["radius"])]
@@ -956,7 +958,7 @@ class Pyramid(Prism):
             if v <= d["side"] * inner:
                 raise ShapeError("The slant height has to reach further than the middle of the base.")
             return d | {"height": float(np.sqrt(v**2 - (d["side"] * inner) ** 2))}
-        return [Measure(r"\bslant(?: height)?\b", self.slant, put), *super().measures()]
+        return [Measure(r"\bslant(?: height)?\b", self.slant, put, label="slant"), *super().measures()]
 
     def corners(self):
         n = self.n

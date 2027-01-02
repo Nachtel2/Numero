@@ -15,6 +15,8 @@ MISHEARD = [
     (r"\bcos[yi]nx\b", "cosine x"), (r"\bco-?sign\b", "cosine"), (r"\bcos[yi]ne?s?\b", "cosine"),
     (r"\bsign (?=(?:of )?\(?\d*x\b)", "sine "),
     (r"\b(?:eigen|igan|i can|icon|eye gun|agen)[ -]?(vectors?|values?)\b", r"eigen\1"),
+    (r"\beye (?=(?:pi|pie|x|t|z|theta|squared|cubed|times|plus|minus|over|sine?|cosine)\b)", "i "), (r"\b(plus|minus|times|over|to the(?: power of)?|pi|(?:multiply|multiplied) by) eye\b", r"\1 i"), (r"\b(e|to the i|\d|two|times i|times) pie\b", r"\1 pi"),
+    (r"\b(?:oiler|oilers|oyler|boiler|uler|yuler|euler|eulers)(?:'?s)? (?=(?:formula|identity|number|constant|equation)\b)", "euler's "),
     (r"\b(i|j|k|eye|jay|kay)[ -]?hats?\b", lambda m: {"eye": "i", "jay": "j", "kay": "k"}.get(m[1], m[1]) + "-hat"),
     (r"\ba ?v(?:ida|ita|eda)\b", "av to"), (r"\ba v\b", "av"),
     (r"\b(?:the |a |at |uh )?(?:taurus|tourus|tour us|tore us)\b", "a torus"),
@@ -108,7 +110,8 @@ TALKING = r"""\b(?:is|are|was|were|isn't|aren't|means?|meant|we|we're|we've|they
 
 
 # Names that would otherwise sound like talking: "the mean of 3 and 5", "sample means".
-QUIET = r"\bk-means\b|\b[ijk]-hat\b|^(?:the )?(?:sample )?means?(?=,| of\b| and\b| median\b|$)|\bsample means\b|\bmean (?=-?\d)|\bthe (?:sample |population )?mean\b"
+QUIET = r"\b(?:plus|minus|times|over|to the(?: power of)?|pi|\d+|one|two|three|four|five|six|seven|eight|nine|ten) i\b(?! (?:want|think|mean|would|need|have|can|was|am|said|say|know|like))|[+*/^(-] ?i\b|\bi (?:x|t|z|pi|theta|squared|cubed|times|over|plus|minus)\b|"
+QUIET += r"\bk-means\b|\b[ijk]-hat\b|^(?:the )?(?:sample )?means?(?=,| of\b| and\b| median\b|$)|\bsample means\b|\bmean (?=-?\d)|\bthe (?:sample |population )?mean\b"
 
 
 def is_request(s: str) -> bool:

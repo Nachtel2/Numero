@@ -18,6 +18,7 @@ from mathaide.edits import N as NUM
 from mathaide.graphs import y as Y
 from mathaide.growing import NTH
 from mathaide.knobs import Knob
+from mathaide.linked import Variable
 from mathaide.pieces import EasedPoint, Fill, Slider, Stroke, arrow, circle, corners, join, rectangle, text
 from mathaide.request import RequestError
 from mathaide.visuals.chance import set_slider
@@ -737,6 +738,18 @@ class Perceptron(Network):
         self.rate = Slider("learning rate", 0.2, 0.05, 1.0, 0.05, lambda v: f"{v:.2f}")
         self.eased.append(self.line)
         return [self.rate]
+
+    def variables(self):
+        def put(i):
+            def run(value):
+                now = [*self.weights, self.bias]
+                now[i] = value
+                self.weights, self.bias = np.array(now[:2], float), float(now[2])
+                self.line.set(now)
+                self.finished, self.used = False, -1
+                self.dirty = True
+            return run
+        return [Variable(name, lambda i=i: float((*self.weights, self.bias)[i]), put(i), -2.0, 2.0, 0.05, across=3) for i, name in enumerate(("$w_1$", "$w_2$", "$b$"))]
 
     def sizes(self):
         return 2, 1
@@ -1634,6 +1647,12 @@ class Descent(Timed):
         if np.hypot((place[0] - a) * self.plane.x_scale, (place[1] - b) * self.plane.y_scale) > 0.25:
             return None
         return Pull(self, self.move_start)
+
+    def variables(self):
+        def put(i):
+            return lambda v: self.move_start(*(v if k == i else old for k, old in enumerate(self.start[:2])))
+        ends = ((-8.0, 8.0),) if self.flat else ((-8.0, 8.0), (-4.5, 4.5))
+        return [Variable(f"start ${name}$", lambda i=i: float(self.start[i]), put(i), low, high, 0.1, across=len(ends)) for i, (name, (low, high)) in enumerate(zip("xy", ends))]
 
     def move_start(self, a, b):
         a, b = round(float(np.clip(a, -8, 8)), 2), round(float(np.clip(b, -4.5, 4.5)), 2)

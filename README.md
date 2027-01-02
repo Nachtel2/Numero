@@ -10,7 +10,7 @@ Ask out loud, or type in the debug text box.
 ## Run
 
 ```sh
-playground/21-machine-learning                                    # latest milestone, ready to try
+playground/22-more-sliders                                       # latest milestone, ready to try
 .venv/bin/python -m mathaide                                    # listen and show
 .venv/bin/python -m mathaide --debug                            # also type requests in the window
 .venv/bin/python -m mathaide "taylor series of sin x, degree 7" # start with a visual
@@ -67,12 +67,12 @@ entry, or say its name. Pointing at one shows a longer example. The list is in `
 | Parametric curve | `x = cos 3t, y = sin 2t`, `cycloid`, `heart curve` | the moving point, pause, velocity |
 | Polar graph | `r = 1 + cos theta`, `cardioid`, `rose with 8 petals`, `spiral` | the angle, pause, velocity |
 | Equation in x and y | `x^2 + y^2 = 9`, `elliptic curve`, `y > x^2 and y < 4` | the right-hand side |
-| Surface | `z = x^2 - y^2`, `ripples`, `mobius strip`, `klein bottle` | a level curve or tangent plane, drag to turn |
+| Surface | `z = x^2 - y^2`, `ripples`, `mobius strip`, `klein bottle` | a level curve or tangent plane, its height; `a` and `b` of `z = a x^2 + b y^2`, such as a paraboloid; drag to turn |
 | Contour map | `contour map of sin x + cos y`, or `show the contour map` of a surface | the point and its gradient |
 | Curve in space | `helix`, `trefoil knot`, `(cos t, sin t, t/4)` | the moving point, velocity, drag to turn |
 | Vector field | `vector field (-y, x)`, `gradient field of x^2 + y^2`, `stream lines of (y, -sin x)`, `3d vector field` | arrows, flow or both; the path through a point |
 | Slope field | `slope field dy/dx = x - y` | the point the solution goes through |
-| Complex numbers | `f(z) = z^2`, `complex number 3 + 2i`, `5th roots of unity` | how far the function is applied, the point |
+| Complex numbers, with `i` and `e` | `f(z) = z^2`, `complex number 3 + 2i`, `i`, `e^(i pi)`, `euler's formula`, `5th roots of unity` | how far the function is applied, the point |
 | Number line | `x < -1 or x >= 3`, `abs(x) < 3`, `number line with points at 1, 2 and 5` | the points |
 | Venn diagram | `venn diagram of cats, dogs and birds`, `a union b`, then `shade only a` | click a part to colour it; up to 5 sets |
 | Fractals | `mandelbrot set`, `julia set`, `newton's fractal` | the point c or the roots, steps, scroll to zoom |
@@ -179,6 +179,10 @@ Files go in `Documents/Numero`, or the folder named by `saves` in `settings.toml
 On a Mac, use Command, except for Ctrl+Tab.
 
 Drag red dots and sliders, drag the background to pan, scroll to zoom, hover for values.
+
+The small sliders under the main ones are for numbers that follow from the others: a triangle's angles,
+sides, area and perimeter, the entries of a matrix, the parts of a vector, the values in a chart. Drag one
+and the rest follow. A value that can't be reached stops at the nearest that can.
 Up/Down recalls requests, Esc clears the text box, Ctrl+Q quits.
 
 ## Playground
@@ -195,6 +199,7 @@ project's `.venv`, so they only run from `playground/`. On Windows, run the `.cm
 - `marks.py`: highlights, points, boundaries and focus; `targets.py`: which parts of each visual have names; `ink.py`: the marker, eraser and toolbar
 - `graphs.py`: reads requests for the graphs that aren't one function of x, and names the famous ones
 - `tabs.py`: tabs and files; `panels.py`: the menu bar, tab strip and boxes; `saving.py`: what goes in a file
+- `constants.py`: reads `i`, `e`, `pi` and the like; `linked.py`: the small sliders (give a visual more with `variables()`)
 - `learning.py`: networks that learn, in plain numpy, and the requests for them
 - `counting.py`, `venn.py`, `growing.py`: combinatorics, Venn diagram shapes, adding and removing
 - `pieces.py`: shared building blocks (plane, curves, text, sliders); `style.py`: shared colours and layout

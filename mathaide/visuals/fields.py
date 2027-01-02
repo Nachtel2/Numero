@@ -11,6 +11,7 @@ from mathaide.analysis import x
 from mathaide.graphs import Many, latex, t, y, z
 from mathaide.manim import VectorField
 from mathaide.pieces import Choice, EasedPoint, Fill, Stroke, corners, ticks
+from mathaide.linked import coordinates
 from mathaide.visuals.base import TipHandle
 from mathaide.visuals.graphs import Graph, short
 from mathaide.visuals.spaces import InSpace
@@ -93,6 +94,9 @@ class Flowing(Graph):
         self.rng = np.random.default_rng(3)
         self.floats, self.ages = None, None
         self.seen = self.followed = None
+
+    def variables(self):
+        return coordinates(self.start, ["point $x$", "point $y$"])
 
     def samples(self) -> np.ndarray:
         """A grid that stays put on the plane, about as dense whatever the zoom."""

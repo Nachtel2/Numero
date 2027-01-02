@@ -631,7 +631,7 @@ class Stage(Tabs, Scene):
         if self.window and (tool := self.tools.hit(point)):
             self.use_tool(tool)
             return
-        controls = self.visual.controls if self.visual else []
+        controls = [*self.visual.controls, self.visual.linked] if self.visual else []
         if self.tools.tool != "pointer" and not (point[0] > style.SIDE[0] - 0.2 and any(c.grab(point) for c in controls)):
             self.start_marking(point)
             return
@@ -644,8 +644,10 @@ class Stage(Tabs, Scene):
             return
         self.dragging = self.visual.grab(point)
         if self.dragging is None:
-            self.dragging = next((c for c in self.visual.controls if c.grab(point)), None)
+            self.dragging = next((c for c in controls if c.grab(point)), None)
             if self.dragging:
+                if self.dragging is self.visual.linked and hasattr(self.visual, "before_drag"):
+                    self.visual.past = [*self.visual.past[-49:], self.visual.before_drag()]
                 self.dragging.drag(point)
                 self.dragging.draw()
         if self.dragging is not None:

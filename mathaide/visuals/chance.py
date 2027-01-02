@@ -9,6 +9,7 @@ from scipy import stats as st
 from mathaide import style
 from mathaide.edits import _number
 from mathaide.knobs import Knob
+from mathaide.linked import Variable
 from mathaide.pieces import Choice, EasedPoint, Fill, Slider, Stroke, corners, dashes, text
 from mathaide.request import RequestError
 from mathaide.stats import DISTRIBUTIONS, plain, read_part
@@ -199,6 +200,16 @@ class Distribution(Chart):
         self.low, self.high = float(low), float(high)
         self.part = (side, self.low, self.high) if side in ("between", "outside") else (side, self.high if side == "below" else self.low)
         self.dirty = True
+
+    def variables(self):
+        def put(name):
+            return lambda v: self._put_ends(*(v if name == end else old for end, old in (("low", self.low), ("high", self.high))))
+        (low, high), _ = self.framing()
+        step = 1.0 if self.about.discrete else 10.0 ** np.floor(np.log10((high - low) / 40))
+        low, high = np.floor(low), np.ceil(high)
+        used = self.used()
+        return [Variable({"low": "left end", "high": "right end"}[name] if len(used) == 2 else "end of the shading", lambda n=name: getattr(self, n), put(name), float(low), float(high), step, across=len(used))
+                for name in used]
 
     def used(self) -> list[str]:
         return {"below": ["high"], "above": ["low"]}.get(self.side.value, ["low", "high"])

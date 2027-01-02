@@ -1,14 +1,17 @@
 """Surfaces and curves in three dimensions."""
 from __future__ import annotations
 
+import re
+
 import contourpy
 import numpy as np
 import sympy as sp
 
 from mathaide import style
-from mathaide.analysis import x
+from mathaide.analysis import number, x
 from mathaide.graphs import HEIGHTS, SHEETS, SPACE_CURVES, Many, latex, t, u, v, y
 from mathaide.knobs import Knob
+from mathaide.linked import Variable, tidy_above
 from mathaide.manim import Surface as Skin
 from mathaide.pieces import Choice, EasedPoint, Fill, Slider, Stroke, circle
 from mathaide.request import RequestError
@@ -30,11 +33,12 @@ class Sheet(Skin):
         self.shape_of = (across, along)
         self.every = self.triangle_indices.reshape(-1, 3)
 
-    def place(self, points, tint, shown):
-        """`points` is (across, along, 3); triangles with a corner not `shown` are left out."""
+    def place(self, points, tint, shown, ways=None):
+        """`points` is (across, along, 3); triangles with a corner not `shown` are left out.
+        `ways` are two directions along the surface at each point, if they're known."""
         flat = np.nan_to_num(points.reshape(-1, 3))
         for key, axis in (("du_point", 0), ("dv_point", 1)):
-            way = np.nan_to_num(np.gradient(points, axis=axis).reshape(-1, 3))
+            way = np.nan_to_num((np.gradient(points, axis=axis) if ways is None else ways[axis]).reshape(-1, 3))
             size = np.linalg.norm(way, axis=1, keepdims=True)
             self.data[key][:] = flat + 0.01 * way / np.maximum(size, 1e-9)
         self.data["point"][:] = flat
@@ -48,6 +52,50 @@ def runs(good) -> list[np.ndarray]:
     return [run for run in np.split(np.arange(len(good)), np.flatnonzero(np.diff(good)) + 1) if len(run) > 1 and good[run[0]]]
 
 
+class Squares:
+    """c + a x^2 + b y^2, with a and b that can change."""
+
+    def __init__(self, a, b, c=0.0):
+        self.a, self.b, self.c = a, b, c
+
+    @classmethod
+    def found_in(cls, expr):
+        """It, if that's what a formula comes to; otherwise None."""
+        expr = sp.expand(expr)
+        a, b, c = expr.coeff(x, 2), expr.coeff(y, 2), expr.subs({x: 0, y: 0})
+        if (a == 0 and b == 0) or not all(n.is_number and n.is_real and n.is_finite for n in (a, b, c)) or sp.expand(expr - a * x**2 - b * y**2 - c) != 0:
+            return None
+        return cls(float(a), float(b), float(c))
+
+    @property
+    def expr(self):
+        return sum((sp.Rational(str(round(n, 6))) * part for n, part in ((self.a, x**2), (self.b, y**2), (self.c, 1))), sp.Integer(0))
+
+    def written(self) -> str:
+        out = ""
+        for n, part in ((self.a, "x^2"), (self.b, "y^2"), (self.c, "")):
+            if abs(n) > 1e-9:
+                size = "" if part and abs(abs(n) - 1) < 1e-9 else number(abs(n), 3)
+                out += (" - " if n < 0 else " + ") + size + part if out else ("-" if n < 0 else "") + size + part
+        return out or "0"
+
+    def __call__(self, across, along):
+        return self.c + self.a * np.square(across) + self.b * np.square(along)
+
+    def slopes(self):
+        a, b = self.a, self.b
+        return (lambda across, along: 2 * a * np.asarray(across)), (lambda across, along: 2 * b * np.asarray(along))
+
+
+class CutSlider(Slider):
+    """Moving it shows what it does."""
+    moved = staticmethod(lambda: None)
+
+    def drag(self, point):
+        super().drag(point)
+        self.moved()
+
+
 class SurfaceHandle(TipHandle):
     """Drags a point of the floor, but is drawn on the surface above it."""
 
@@ -57,14 +105,14 @@ class SurfaceHandle(TipHandle):
         self.dot.draw(*([circle(spot, 0.1)] if self.position is not None else []))
 
     def drag(self, point):
-        view, at = self.visual.plane, np.asarray(self.point.target)
+        view, at = self.visual.plane, self.visual.within(self.point.target)
         here = self.visual.on_surface(at)
         if not np.isfinite(here).all():
             here = np.append(at, 0.0)
         away = (np.asarray(point[:2]) - view.to_screen(here)) * view.depth(here) * view.scale.value
         across = view.frame.get_inverse_camera_rotation_matrix()[:2, :2]
         half = self.visual.half
-        self.point.set(np.clip(at + np.linalg.pinv(across, rcond=0.3) @ away, -half, half))
+        self.point.set(self.visual.within(np.clip(at + np.linalg.pinv(across, rcond=0.3) @ away, -half, half)))
 
 
 class InSpaceGraph(InSpace, Graph):
@@ -80,7 +128,7 @@ class InSpaceGraph(InSpace, Graph):
 
 
 class Surface(InSpaceGraph):
-    """z = f(x, y)."""
+    """z = f(x, y). When that's a x^2 + b y^2, like a paraboloid or a saddle, a and b can be changed."""
     kind = "surface"
     title = "Surface"
     subjects = {"height", "sheet"}
@@ -92,6 +140,7 @@ class Surface(InSpaceGraph):
     def setup(self, params):
         self.accept(params, *self.keeps, "at", "start")
         self.f = Many(params["height"], x, y)
+        self.squares = Squares.found_in(self.f.expr)
         self.fx, self.fy = self.f.slope(x), self.f.slope(y)
         self.title = params.get("name", self.title)
         self.half = float(max(map(abs, params["interval"]))) if "interval" in params else 3.0
@@ -107,6 +156,10 @@ class Surface(InSpaceGraph):
         self.low, self.high = max(float(seen.min()), low - room), min(float(seen.max()), high + room)
         tallest = max(abs(self.low), abs(self.high), 1e-9)
         self.stretch = 1.0 if 0.2 * self.half <= tallest <= 1.4 * self.half else self.half / tallest if tallest > self.half else 0.6 * self.half / tallest
+        if self.squares:
+            # The room it has is settled once: if it always filled the box, making it steeper would look like nothing.
+            self.low, self.high = float(seen.min()), float(seen.max())
+            self.limit, self.reach = float(np.abs(self.heights - self.squares.c).max()), max(2.0, 4 * abs(self.squares.a), 4 * abs(self.squares.b))
         self.shown = np.isfinite(self.heights) & (self.heights >= self.low - 1e-9) & (self.heights <= self.high + 1e-9)
 
         self.build_space()
@@ -116,8 +169,14 @@ class Surface(InSpaceGraph):
         self.touching = Sheet(2, 2, opacity=0.55)
         self.show = Choice("show", {"surface": "surface", "level curve": "level", "tangent plane": "tangent"}, "surface")
         gap = max(self.high - self.low, 1e-6)
-        self.cut = Slider("height $z$", (self.low + self.high) / 2 + 0.1 * gap, self.low, self.high, float(f"{gap / 100:.1g}"), short)
+        self.cut = CutSlider("cut at height $z$", (self.low + self.high) / 2 + 0.1 * gap, self.low, self.high, float(f"{gap / 100:.1g}"), short)
+        self.cut.moved = self.show_cut
         self.controls = [self.show, self.cut]
+        if self.squares:
+            self.sizes = [Slider(label, value, -self.reach, self.reach, float(f"{self.reach / 200:.1g}"), short)
+                          for label, value in (("$a$, along $x$", self.squares.a), ("$b$, along $y$", self.squares.b))]
+            self.controls += self.sizes
+            self.shaped = None
         self.at = EasedPoint(params.get("start", (0.35 * self.half, -0.35 * self.half)))
         self.points = [self.at]
         self.eased.append(self.at)
@@ -131,22 +190,89 @@ class Surface(InSpaceGraph):
         self.plane.scale.value = self.plane.scale.target
         self.placed = None
 
+    # -- Changing a and b --
+
+    def variables(self):
+        """Where the plane touches, while it's on show."""
+        if self.show.value != "tangent":
+            return []
+
+        def put(i):
+            def run(value):
+                at = self.at.target
+                at[i] = value
+                if np.abs(self.within(at) - at).max() > 1e-6 or not np.isfinite(self.f(*at)):
+                    raise RequestError("The surface isn't drawn that far out.")
+                self.at.set(at)
+            return run
+        return [Variable(name, lambda i=i: float(self.at.target[i]), put(i), -self.half, self.half, 0.01 * tidy_above(self.half)) for i, name in enumerate(("point $x$", "point $y$"))]
+
+    def wanted(self) -> Squares:
+        """What it's on its way to being."""
+        return Squares(*(s.target for s in self.sizes), self.squares.c)
+
+    def remembered(self):
+        """Keep the height up to date, for showing it as a contour map and so on."""
+        if self.squares:
+            self.asked["height"] = self.wanted().expr
+
+    def carry_over(self):
+        self.remembered()
+        return super().carry_over()
+
+    def within(self, at) -> np.ndarray:
+        """The nearest place, straight towards the middle, where it isn't too tall to be drawn."""
+        at = np.asarray(at, float)
+        if not self.squares:
+            return at
+        tall = np.abs(self.f(at[..., 0], at[..., 1]) - self.squares.c)
+        return at * np.sqrt(np.minimum(1, self.limit / np.maximum(tall, 1e-12)))[..., None]
+
+    def reshape(self):
+        """Follow the sliders for a and b."""
+        self.remembered()
+        now = tuple(float(s.value) for s in self.sizes)
+        if now == self.shaped:
+            return
+        self.shaped, self.placed = now, None
+        self.f = Squares(*now, self.squares.c)
+        self.fx, self.fy = self.f.slopes()
+        self.heights = self.f(*self.grid)
+        floor = self.within(np.stack(self.grid, axis=-1))
+        self.trimmed = np.dstack([floor, self.f(floor[..., 0], floor[..., 1])])
+        self.low, self.high = float(self.trimmed[..., 2].min()), float(self.trimmed[..., 2].max())
+        self.shown = np.ones_like(self.heights, bool)
+        low, high = self.low, max(self.high, self.low + 0.1)
+        if (low, high) != (self.cut.low, self.cut.high):
+            self.cut.low, self.cut.high = low, high
+            self.cut.target, self.cut.value = (float(np.clip(n, low, high)) for n in (self.cut.target, self.cut.value))
+            self.cut.draw()
+
     def on_surface(self, at) -> np.ndarray:
         return np.array([at[0], at[1], self.stretch * float(self.f(*at))])
 
     def redraw(self):
         self.draw_space()
+        if self.squares:
+            self.reshape()
         view, mode = self.plane, self.show.value
         rise = self.stretch * (1 - (1 - self.reveal) ** 3)
-        points = view.world(np.stack([*self.grid, rise * self.heights], axis=-1))
+        places = self.trimmed if self.squares else np.stack([*self.grid, self.heights], axis=-1)
+        points = view.world(places * [1, 1, rise])
         key = (view.scale.value, rise)
         if key != self.placed:
             self.placed = key
-            self.sheet.place(points, (self.heights - self.low) / max(self.high - self.low, 1e-9), self.shown)
+            ways = None
+            if self.squares:  # past the rim the points bunch up, so neighbours don't say which way it slopes
+                ways = [np.stack([np.full_like(self.heights, i == 0), np.full_like(self.heights, i == 1), rise * f(places[..., 0], places[..., 1])], axis=-1) for i, f in enumerate((self.fx, self.fy))]
+            self.sheet.place(points, (places[..., 2] - self.low) / max(self.high - self.low, 1e-9), self.shown, ways)
         near = self.nudge()
         lines = []
         for k in range(0, self.size, 6):
-            lines += [through(points[k, run] + near) for run in runs(self.shown[k])] + [through(points[run, k] + near) for run in runs(self.shown[:, k])]
+            for line in [points[k, run] for run in runs(self.shown[k])] + [points[run, k] for run in runs(self.shown[:, k])]:
+                apart = np.append(True, np.abs(np.diff(line, axis=0)).max(axis=1) > 1e-6)
+                if apart.sum() > 1:
+                    lines.append(through(line[apart] + near))
         self.mesh.draw(*lines)
         level = []
         if mode == "level" and self.reveal == 1:
@@ -157,7 +283,7 @@ class Surface(InSpaceGraph):
         self.draw_tangent(mode == "tangent" and self.reveal == 1, near)
 
     def draw_tangent(self, wanted, near):
-        at = self.at.value
+        at = self.within(self.at.value)
         here = self.on_surface(at)
         slopes = self.stretch * np.array([float(self.fx(*at)), float(self.fy(*at))])
         good = wanted and np.isfinite(here).all() and np.isfinite(slopes).all()
@@ -174,29 +300,71 @@ class Surface(InSpaceGraph):
     def formulas(self):
         built = ""
         if self.show.value == "tangent":
-            a, b = self.at.target
+            a, b = self.within(self.at.target)
             c, p, q = float(self.f(a, b)), float(self.fx(a, b)), float(self.fy(a, b))
             if np.isfinite(c + p + q):
                 built = "z = " + f"{short(c, 3)} + {short(p, 3)}(x - {short(a, 3)}) + {short(q, 3)}(y - {short(b, 3)})".replace("+ -", "- ").replace("- -", "+ ")
         elif self.show.value == "level":
-            built = f"{latex(self.f.expr)} = {short(self.cut.target, 3)}"
-        return f"z = {latex(self.f.expr)}", built
+            built = f"{self.written()} = {short(self.cut.target, 3)}"
+        elif self.squares:
+            built = f"z = {self.written()}"
+        if self.squares:
+            return "z = a x^2 + b y^2" + (f"{self.squares.c:+.3g}".replace("+", " + ").replace("-", " - ") if self.squares.c else ""), built
+        return f"z = {self.written()}", built
+
+    def written(self) -> str:
+        return self.wanted().written() if self.squares else latex(self.f.expr)
 
     def readout(self):
         lines = [f"heights {short(self.low, 3)} to {short(self.high, 3)}"]
         if self.stretch != 1:
             lines.append(f"heights drawn {short(self.stretch, 2)} times as tall")
         if self.show.value == "tangent":
-            a, b = self.at.target
+            a, b = self.within(self.at.target)
             lines += [f"at ({short(a, 3)}, {short(b, 3)})", f"   slope along $x$ = {short(float(self.fx(a, b)), 3)}", f"   slope along $y$ = {short(float(self.fy(a, b)), 3)}"]
+            if self.squares:  # there's less room, under two more sliders
+                return [*lines[1:], "drag the red dot"]
         return [*lines, "", "drag the red dot" if self.show.value == "tangent" else "drag the background to turn"]
+
+    def show_cut(self):
+        self.show.set("level")
+        self.show.draw()
+
+    SHAPES = r"(?:paraboloid|saddle|bowl|shape|curve)"
+    MORE, LESS = r"\b(?:steeper|narrower|thinner|pointier)\b", r"\b(?:flatter|shallower|wider|broader|less steep)\b"
+
+    def tidy(self, s):
+        s = super().tidy(s)
+        if self.squares:
+            s = re.sub(rf"\b(?:the|this|that) {self.SHAPES}\b", "it", s)
+            way = re.search(r"\b(?:along|in|on)(?: the)? (x|y)(?:[ -]?(?:axis|direction))?\b", s)
+            change = re.search(f"{self.MORE}|{self.LESS}", s)
+            if way and change:
+                s = f" make {'ab'['xy'.index(way[1])]} {change[0]} "
+        return s
 
     def knobs(self):
         def put(value):
-            self.show.set("level")
-            self.show.draw()
+            self.show_cut()
             self.cut.set(value)
-        return [Knob("height", r"\b(?:the )?(?:height|level(?: curve)?|slice|cut|z)\b", lambda: self.cut.target, put, self.low, self.high, nudge=(self.high - self.low) / 8)]
+
+        def size(i):
+            def change(value):
+                self.sizes[i].target = value
+            letter, axis, place = "ab"[i], "xy"[i], ("first", "second")[i]
+            words = (rf"\b(?:the )?(?:value of {letter}|{letter} value|{place} (?:value|number|coefficient)|coefficient of {axis}(?: squared| ?\^ ?2)?|{axis}(?: squared)? coefficient"
+                     rf"|{letter}(?= (?:to|equals?|is|by|bigger|smaller|larger|higher|lower|up|down|negative|steeper|narrower|thinner|pointier|flatter|shallower|wider|broader|less)\b| ?=| -?\d*\.?\d+\s*$|\s*$))\b")
+            return Knob(letter, words, lambda: self.sizes[i].target, change, -self.reach, self.reach, nudge=None, more=self.MORE, less=self.LESS)
+
+        def steepness():
+            return max(abs(s.target) for s in self.sizes)
+
+        def both(value):
+            by = value / steepness() if steepness() else None
+            for s in self.sizes:
+                s.target = s.target * by if by is not None else value
+        shape = [Knob("steepness", r"\b(?:the )?(?:steepness|a and b|both(?: values| numbers)?)\b", steepness, both, 0.0, self.reach, nudge=None, more=self.MORE, less=self.LESS), size(0), size(1)] if self.squares else []
+        return [*shape[:1], Knob("height", r"\b(?:the )?(?:height|level(?: curve)?|slice|cut|z)\b", lambda: self.cut.target, put, self.low, self.high, nudge=(self.high - self.low) / 8), *shape[1:]]
 
     def switches(self):
         return [(r"\b(?:hide|no|without|remove)\b.*\b(?:tangent plane|tangent|level curves?|slices?|plane)\b|\b(?:just|only)\b.*\bsurface\b", self.choose(self.show, "surface", "just the surface")),
